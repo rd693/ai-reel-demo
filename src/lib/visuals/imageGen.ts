@@ -1,3 +1,4 @@
+import { adultsOnly } from "./adultsOnly";
 import { hasStyleClause, styleClause } from "./artStyles";
 
 interface GenerateImageOptions {
@@ -101,7 +102,8 @@ function buildPrompt(
     style: string | undefined,
     aspect: NonNullable<GenerateImageOptions["aspect"]>,
 ): string {
-    const subject = stripNegations(prompt || "");
+    // Adults unless a child was asked for: "junior soldiers" was drawn as a boy.
+    const subject = adultsOnly(stripNegations(prompt || ""));
     const clause = stripNegations(styleClause(style));
 
     const parts = [subject];

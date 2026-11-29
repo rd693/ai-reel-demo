@@ -1,6 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
 
+import { adultsOnly } from "./adultsOnly";
+
 /**
  * Looks at a generated image the way a viewer would.
  *
@@ -36,6 +38,7 @@ REJECT if clearly present on a figure that is large and easy to see:
 - The same distinctive person appearing twice in one picture.
 - Visible letters, words or a watermark.
 - A picture split into panels.
+- A child or young teenager anywhere in the picture, when the prompt below does not ask for one.
 
 ACCEPT everything else, including painterly distortion, small background figures that are rough, historical inaccuracy, and anything you are unsure about. Only reject what you can point to.
 
@@ -56,7 +59,11 @@ export function parseReview(raw: string): ImageReview | null {
     }
 }
 
-export async function reviewImage(publicPath: string): Promise<ImageReview | null> {
+/**
+ * @param prompt What the picture was meant to show. Lets the check tell an
+ *   asked-for child from an unwanted one; without it, children are not judged.
+ */
+export async function reviewImage(publicPath: string, prompt?: string): Promise<ImageReview | null> {
     const key = process.env.GEMINI_API_KEY;
     const mimeType = MIME_TYPES[path.extname(publicPath.split("?")[0]).toLowerCase()];
     if (!key || !mimeType || !publicPath.startsWith("/")) return null;
@@ -72,7 +79,11 @@ export async function reviewImage(publicPath: string): Promise<ImageReview | nul
                     contents: [
                         {
                             parts: [
-                                { text: INSTRUCTIONS },
+                                {
+                                    text: prompt
+                                        ? `${INSTRUCTIONS}\n\nTHE PROMPT THIS PICTURE WAS DRAWN FROM:\n${adultsOnly(prompt)}`
+                                        : INSTRUCTIONS,
+                                },
                                 { inlineData: { mimeType, data: image.toString("base64") } },
                             ],
                         },

@@ -264,35 +264,29 @@ export default function ReelDetailPage() {
         setRegeneratingIndex(index);
 
         try {
-            const response = await fetch('/api/images/generate', {
+            // Server-side so each click draws with a fresh seed, the picture is
+            // kept on local disk, and it gets the same anatomy check as the
+            // pipeline. Sending the reel's fixed seed redrew the same picture.
+            const response = await fetch(`/api/reels/${reel.id}/scenes/${index}/redraw`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    prompt: prompt,
-                    artStyle: reel.artStyle || series.artStyle || 'cinematic_3d',
-                    // Same derivation as the pipeline, so regenerating one
-                    // shot does not jump to a different composition.
-                    seed: ((reel as any).seed ?? 0) + index,
-                    usePremium: reel.usePremiumImageStack || series.usePremiumImageStack ? true : false
-                }),
+                body: JSON.stringify({ prompt }),
             });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.backgroundUrl) throw new Error(data.error ?? "Failed to generate image");
 
-            if (!response.ok) throw new Error("Failed to generate image");
-
-            const { imageUrl } = await response.json();
-            
-            if (!imageUrl) throw new Error("No image URL returned");
-
-            const updatedScenes = [...reel.scenes];
-            updatedScenes[index] = { ...updatedScenes[index], backgroundUrl: imageUrl };
-            
-            const updatedReel = { ...reel, scenes: updatedScenes };
-            setReel(updatedReel);
-            await seriesStore.updateReel(reel.id!, { scenes: updatedScenes });
-
+            setReel(prev => {
+                if (!prev) return prev;
+                const updatedScenes = [...prev.scenes];
+                updatedScenes[index] = { ...updatedScenes[index], backgroundUrl: data.backgroundUrl, backgroundType: 'image' };
+                return { ...prev, scenes: updatedScenes };
+            });
+            if (data.problems?.length) {
+                alert(`New image drawn, but the check still found: ${data.problems.join("; ")}. Try Regenerate again or edit the prompt.`);
+            }
         } catch (error) {
             console.error("Regeneration failed", error);
-            alert("Failed to regenerate image. Please try again.");
+            alert(error instanceof Error ? error.message : "Failed to regenerate image. Please try again.");
         } finally {
             setRegeneratingIndex(null);
         }

@@ -51,7 +51,7 @@ const MIN_IMAGE_BYTES = 40_000;
  */
 const MAX_REDRAWS_PER_REEL = 6;
 
-async function looksGenerated(publicPath: string | undefined): Promise<boolean> {
+export async function looksGenerated(publicPath: string | undefined): Promise<boolean> {
     if (!publicPath) return false;
     if (!publicPath.startsWith("/")) return true; // still on the generator's host
     try {
@@ -445,7 +445,7 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
                     // A picture with a rider facing backwards is one redraw from
                     // being fine. The redraw keeps the original if it fails, so a
                     // provider hiccup here never costs a shot that exists.
-                    const review = redrawsLeft > 0 && background ? await reviewImage(background) : null;
+                    const review = redrawsLeft > 0 && background ? await reviewImage(background, prompt) : null;
                     if (review && !review.ok) {
                         redrawsLeft--;
                         console.warn(

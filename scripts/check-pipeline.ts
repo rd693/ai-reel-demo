@@ -16,8 +16,9 @@ import { speakable, speakableDiff } from "../src/lib/audio/speakable";
 import { spellHindiNumbers, spellHindiNumbersWithMap, restoreDisplayNumbers } from "../src/lib/audio/hindiNumbers";
 import { imageSubject } from "../src/lib/ai/llm";
 import { normalizeHashtags, fitTags, toPublishCopy } from "../src/lib/pipeline/publishCopy";
-import { applyShotPrompts, cleanShotPrompt } from "../src/lib/pipeline/shotPrompts";
+import { applyShotPrompts, cleanShotPrompt, type ShotBrief } from "../src/lib/pipeline/shotPrompts";
 import { parseReview } from "../src/lib/visuals/reviewImage";
+import { adultsOnly } from "../src/lib/visuals/adultsOnly";
 import { pickJudged, type PlannedTopic } from "../src/lib/pipeline/planTopics";
 import { rankByVelocity } from "../src/lib/trends/youtubeTrends";
 import { isDue, isPausedError, PAUSED_NO_INTERNET, PAUSED_INTERRUPTED } from "../src/lib/scheduler/schedule";
@@ -221,6 +222,26 @@ console.log("\nshot prompts");
     check("a skipped shot keeps its own prompt", out[3].visualPrompt === "d");
     check("devanagari is removed", !/[\u0900-\u097F]/.test(cleanShotPrompt(`${long} दिल्ली का स्तंभ`) ?? "x"));
     check("prompts are capped", (cleanShotPrompt("word ".repeat(200)) ?? "").length <= 350);
+
+    const look = "adult Indian infantryman, olive drab uniform, olive steel helmet, rifle";
+    const cast = {
+        cast: [
+            { id: "jawan", name: "Indian soldiers", look, bearing: "alert, disciplined" },
+            { id: "jawan", name: "duplicate id", look: "red turban" },
+            { id: "ghost", name: "no look" },
+        ],
+        shots: [
+            { index: 0, prompt: `${long} Two Indian soldiers dig a trench.`, cast: ["jawan", "nobody"] },
+            { index: 1, prompt: `${long} Indian soldiers wade through water.`, cast: ["jawan"] },
+            { index: 2, prompt: `${long} An empty field at dawn.` },
+        ],
+    };
+    const withCast = applyShotPrompts([{}, {}, {}] as ShotBrief[], cast, "soft light");
+    check("every shot with a cast member gets the same look", withCast[0].visualPrompt!.includes(look) && withCast[1].visualPrompt!.includes(look));
+    check("a duplicate cast id does not override the first look", !withCast.some((s) => s.visualPrompt?.includes("red turban")));
+    check("a shot with no cast gets no costume", !withCast[2].visualPrompt!.includes(look) && withCast[2].visualPrompt!.endsWith("soft light"));
+    check("bearing is attached too", withCast[0].visualPrompt!.includes("alert, disciplined"));
+    check("no doubled full stop where the look joins", !withCast[0].visualPrompt!.includes(".."));
 }
 
 console.log("\nimage review");
@@ -277,6 +298,17 @@ console.log("\ntopic discovery");
         { title: "new riser", views: 200_000, publishedAt: ago(5) },
     ]);
     check("a fast new video outranks a slow old one", ranked[0].title === "new riser");
+}
+
+console.log("\nadults only");
+{
+    const jeep = adultsOnly("An Indian commander stands beside a jeep. Two junior soldiers stand beside him.");
+    check("'junior' is not drawn as a child", !/junior/i.test(jeep) && jeep.includes("lower-ranking adult soldiers"), jeep);
+    check("people get the adult clause", jeep.endsWith("every person shown is a grown adult"));
+    check("young soldiers get an adult age", adultsOnly("Three young soldiers dig a trench").includes("soldiers in their twenties"));
+    check("a child that was asked for stays", adultsOnly("A boy carries water to the soldiers") === "A boy carries water to the soldiers");
+    check("a landscape gets no people added", adultsOnly("Floodwater spreads across dark fields at night") === "Floodwater spreads across dark fields at night");
+    check("the clause is added once", adultsOnly(adultsOnly("A king on a throne")) === adultsOnly("A king on a throne"));
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
