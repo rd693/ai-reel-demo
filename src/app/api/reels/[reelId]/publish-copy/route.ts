@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/client";
 import { reelRepo } from "@/lib/db/reelRepo";
-import { writePublishCopy } from "@/lib/pipeline/publishCopy";
+import { withSource, writePublishCopy } from "@/lib/pipeline/publishCopy";
+import { recentReels } from "@/lib/pipeline/recentReels";
+import { parseRecipe } from "@/lib/pipeline/variety";
+import { parseFactCards } from "@/lib/pipeline/factCards";
 
 type Params = { params: Promise<{ reelId: string }> };
 
@@ -39,13 +42,25 @@ export async function POST(_req: Request, { params }: Params) {
             artStyle: row.artStyle ?? row.series.artStyle,
             seriesContext: row.series.seriesContext,
             angle: topic?.angle,
+            variety: row.series.varyReels ? await varietyFor(row.seriesId, reelId, row.recipe) : undefined,
         });
+        const language = row.language ?? row.series.language;
+        const withCards = withSource(copy, parseFactCards(row.factCards)?.source, language);
 
-        await reelRepo.update(reelId, { publishCopy: copy });
-        return NextResponse.json(copy);
+        await reelRepo.update(reelId, { publishCopy: withCards });
+        return NextResponse.json(withCards);
     } catch (error) {
         console.error("[api/reels/:id/publish-copy] failed:", error);
         const message = error instanceof Error ? error.message : "Failed to write upload copy";
         return NextResponse.json({ error: message }, { status: 500 });
     }
+}
+
+async function varietyFor(seriesId: string, reelId: string, recipe: string | null) {
+    const recent = await recentReels(seriesId, reelId);
+    return {
+        titleShape: parseRecipe(recipe)?.titleShape,
+        recentTitles: recent.map((r) => r.youtubeTitle || r.title),
+        recentHashtags: recent.map((r) => r.hashtags ?? []),
+    };
 }

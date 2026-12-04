@@ -15,7 +15,11 @@ import { assignShotMedia } from "../src/lib/pipeline/format";
 import { speakable, speakableDiff } from "../src/lib/audio/speakable";
 import { spellHindiNumbers, spellHindiNumbersWithMap, restoreDisplayNumbers } from "../src/lib/audio/hindiNumbers";
 import { imageSubject } from "../src/lib/ai/llm";
-import { normalizeHashtags, fitTags, toPublishCopy } from "../src/lib/pipeline/publishCopy";
+import { normalizeHashtags, fitTags, toPublishCopy, overusedHashtags, withSource } from "../src/lib/pipeline/publishCopy";
+import { classifyTitle, makeRng, overusedOpeners, pickLength, pickRecipe, recipeBrief, type RecentReel } from "../src/lib/pipeline/variety";
+import { checkSimilarity, endsOnMoral } from "../src/lib/pipeline/similarity";
+import { anchorTime, toFactCards } from "../src/lib/pipeline/factCards";
+import { resplitScript } from "../src/lib/pipeline/resplit";
 import { applyShotPrompts, cleanShotPrompt, type ShotBrief } from "../src/lib/pipeline/shotPrompts";
 import { parseReview } from "../src/lib/visuals/reviewImage";
 import { adultsOnly } from "../src/lib/visuals/adultsOnly";
@@ -179,7 +183,12 @@ check("no frame of the reel is uncovered", uncovered === 0, `${uncovered}/${tota
 console.log("\nupload copy");
 {
     const tags = normalizeHashtags(["#history", "History", "#Malik Ambar", "#shorts", "#a", "#b", "#c", "#d"]);
-    check("#Shorts comes first, once", tags[0] === "#Shorts" && tags.filter((t) => t.toLowerCase() === "#shorts").length === 1);
+    check("#Shorts is no longer forced first", tags[0] === "#history");
+    check("an overused hashtag is dropped", !normalizeHashtags(["#Itihas", "#Shivaji"], ["#itihas"]).includes("#Itihas"));
+    check(
+        "a tag in 3 of the last 5 uploads counts as overused, #Shorts never does",
+        JSON.stringify(overusedHashtags([["#Shorts", "#Itihas"], ["#Shorts", "#Itihas"], ["#shorts", "#itihas", "#X"], ["#Y"]])) === JSON.stringify(["#Itihas"]),
+    );
     check("hashtags are one word and deduplicated", tags.every((t) => !/\s/.test(t)) && tags.length === new Set(tags.map((t) => t.toLowerCase())).size);
     check("at most five hashtags", tags.length <= 5);
 
@@ -201,7 +210,7 @@ console.log("\nupload copy");
     );
     check("title is at most 100 characters, with no hashtags", copy.title.length <= 100 && !copy.title.includes("#"), `${copy.title.length}`);
     check("description has no < or >", !/[<>]/.test(copy.description));
-    check("description ends with the hashtag line, once", copy.description.endsWith("#Shorts #Itihas") && !copy.description.includes("#tag"));
+    check("description ends with the hashtag line, once", copy.description.endsWith("#Itihas") && !copy.description.includes("#tag"));
     check("an unknown category falls back to Education", copy.settings.category === "Education" && copy.settings.categoryId === "27");
     check("hindi maps to hi", copy.settings.language === "hi");
     check("photoreal styles are flagged for disclosure", copy.settings.alteredContent === true);
@@ -309,6 +318,65 @@ console.log("\nadults only");
     check("a child that was asked for stays", adultsOnly("A boy carries water to the soldiers") === "A boy carries water to the soldiers");
     check("a landscape gets no people added", adultsOnly("Floodwater spreads across dark fields at night") === "Floodwater spreads across dark fields at night");
     check("the clause is added once", adultsOnly(adultsOnly("A king on a throne")) === adultsOnly("A king on a throne"));
+}
+
+console.log("\nvariety");
+{
+    check("how-titles are recognised in Hindi", classifyTitle("उंबरखिंड में मुग़ल सेना कैसे फंसी?") === "how");
+    check("why-titles are recognised", classifyTitle("राजेंद्र चोल ने हमला क्यों किया?") === "why");
+    check("a statement is a statement", classifyTitle("शेरशाह सूरी अपनी ही तोप से मरा") === "statement");
+    check("a dash title is a name reveal", classifyTitle("कालिंजर — जहाँ शेरशाह की जीत हार बनी") === "name-reveal");
+
+    const kings = (n: number): RecentReel[] =>
+        Array.from({ length: n }, (_, i) => ({
+            title: `जगह ${i} में सेना कैसे फंसी?`,
+            script: `जब सेना ${i} घाटी में घुसी, तब सब बदल गया। अंत में यही साबित हुआ कि रणनीति सर्वोपरि है।`,
+            durationMs: 70_000,
+            recipe: null,
+        }));
+    const recent = kings(6);
+    const recipe = pickRecipe(recent, { seriesTarget: 60, rng: makeRng(7) });
+    check("after a run of how-titles, the next title is not a question", !["how", "why"].includes(recipe.titleShape), recipe.titleShape);
+    check("length moves away from the last reels' 70s", Math.abs(recipe.targetSeconds - 70) >= 9, `${recipe.targetSeconds}`);
+    check("lengths stay between 30 and 90s", [1, 2, 3, 4, 5, 6, 7, 8].every((seed) => { const l = pickLength(60, [], makeRng(seed)); return l >= 30 && l <= 90; }));
+    check("an opener used twice lately is banned", overusedOpeners(recent).includes("जब"));
+    const brief = recipeBrief(recipe, recent);
+    check("the brief bans the habitual first word and the moral ending", brief.includes('"जब"') && brief.includes("Never close on a moral"));
+
+    const used = pickRecipe([{ title: "a", script: "x", recipe: { opening: "climax", ending: "irony", captionLook: "gold-pop-box", motion: "calm" } }], { seriesTarget: 60, rng: makeRng(3) });
+    check("the last reel's opening, ending, captions and motion are not reused", used.opening !== "climax" && used.ending !== "irony" && used.captionLook !== "gold-pop-box" && used.motion !== "calm");
+}
+
+console.log("\nsimilarity");
+{
+    const recent: RecentReel[] = [
+        { title: "उंबरखिंड में मुग़ल सेना कैसे फंसी?", script: "जब कारतलब ख़ान भारी सेना लेकर उतरा, तो उसे लगा कि जीत तय है। सह्याद्रि के दुर्गम भूगोल में संख्या बल नहीं बल्कि रणनीति सर्वोपरि होती है।" },
+        { title: "असल उत्तर में पैटन टैंक कैसे फंसे?", script: "जब पैटन टैंक पंजाब की सीमा पार कर आगे बढ़े, तब भारतीय सेना ने खेतों में पानी छोड़ दिया। वह मैदान पैटन नगर कहलाया।" },
+    ];
+    const copy = checkSimilarity({ title: "रणथंभौर में खिलजी की सेना कैसे पिसी?", script: "जब कारतलब ख़ान भारी सेना लेकर उतरा, तो उसे लगा कि जीत तय है। अंत में रणनीति सर्वोपरि होती है।" }, recent);
+    check("a copied opening is caught", copy.issues.some((i) => i.includes("opening line")), copy.issues.join(" | "));
+    check("a moral ending is caught", copy.issues.some((i) => i.includes("moral")));
+    check("a third how-title in a row is caught", copy.issues.some((i) => i.includes("titles are also")));
+    const fresh = checkSimilarity({ title: "शेरशाह सूरी अपनी ही तोप से मरा", script: "कालिंजर की दीवार के नीचे बारूद का एक ढेर रखा था। एक चिंगारी उड़ी, और सुल्तान का तंबू आग में घिर गया। उसकी आख़िरी आज्ञा थी कि हमला न रुके।" }, recent);
+    check("a different story passes", fresh.issues.length === 0, fresh.issues.join(" | "));
+    check("an irony ending is not a moral", !endsOnMoral("उसकी आख़िरी आज्ञा थी कि हमला न रुके।"));
+}
+
+console.log("\nfact cards and review");
+{
+    const words = "उस रात किले की दीवार पर सिर्फ चार सौ सैनिक थे और सामने पूरी सेना".split(" ").map((w, i) => ({ word: w, start: i * 1.5, end: i * 1.5 + 1 }));
+    check("the fact appears when its anchor is spoken", anchorTime("चार सौ सैनिक", words, 60_000) === 10_500);
+    check("an anchor not in the script falls mid-reel", anchorTime("नहीं है", words, 60_000) === 27_000);
+    const cards = toFactCards({ place: { name: "कालिंजर", region: "उत्तर प्रदेश", lat: 25.01, lon: 999 }, when: "1545", fact: "null", source: "", mood: "sad" }, words, 60_000, "test");
+    check("bad coordinates, empty strings and unknown moods are dropped", cards.place?.lon === undefined && cards.place?.lat === 25.01 && !cards.fact && !cards.source && !cards.mood);
+
+    const scenes = [{ narrationText: "एक दो तीन चार।" }, { narrationText: "पाँच छह।" }, { narrationText: "सात आठ नौ दस।" }];
+    const split = resplitScript("पहला वाक्य। दूसरा वाक्य। तीसरा वाक्य। चौथा वाक्य।", scenes);
+    check("an edited script keeps every scene, in whole sentences", split.every((s) => s.narrationText && /।$/.test(s.narrationText)) && split.map((s) => s.narrationText).join(" ") === "पहला वाक्य। दूसरा वाक्य। तीसरा वाक्य। चौथा वाक्य।");
+
+    const base = toPublishCopy({ title: "t", description: "Body", hashtags: ["#Kalinjar"] }, { title: "t", script: "s", niche: "h", language: "hindi" }, "test");
+    const sourced = withSource(base, "Jadunath Sarkar, Shivaji and His Times", "hindi");
+    check("the source goes above the hashtag line", sourced.description.endsWith("#Kalinjar") && sourced.description.includes("स्रोत: Jadunath Sarkar"));
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

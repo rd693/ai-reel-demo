@@ -33,7 +33,7 @@ export async function POST() {
 /** Dry run: what the scheduler would do right now, without doing it. */
 export async function GET() {
     const { prisma } = await import("@/lib/db/client");
-    const { isDue, IN_FLIGHT_STATUSES } = await import("@/lib/scheduler/schedule");
+    const { isDue, BLOCKING_STATUSES } = await import("@/lib/scheduler/schedule");
     const { reelsAwaitingRender } = await import("@/lib/scheduler/tick");
 
     const allSeries = await prisma.series.findMany({
@@ -62,7 +62,7 @@ export async function GET() {
                 frequency: s.frequency,
                 status: s.status,
                 lastGeneratedAt: s.reels[0]?.createdAt,
-                hasInFlightReel: s.reels.some((r) => IN_FLIGHT_STATUSES.includes(r.generationStatus)),
+                hasInFlightReel: s.reels.some((r) => BLOCKING_STATUSES.includes(r.generationStatus)),
             }),
         })),
     });

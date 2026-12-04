@@ -9,6 +9,14 @@ export const INTERVAL_MS: Record<Exclude<Frequency, "manual">, number> = {
 export const IN_FLIGHT_STATUSES = ["pending", "scripted", "voicing", "visualizing", "rendering"];
 
 /**
+ * Statuses that stop a series from starting its next reel. A script waiting
+ * for review is not running, so it is never paused as stalled, but starting
+ * more reels behind it would pile up scripts nobody has read and spend
+ * topics from the queue.
+ */
+export const BLOCKING_STATUSES = [...IN_FLIGHT_STATUSES, "review"];
+
+/**
  * Marks a failure the scheduler may retry on its own.
  *
  * A reel stopped by a dropped connection or a stopped app has nothing wrong with

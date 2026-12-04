@@ -9,6 +9,7 @@ import {
     isDue,
     isPausedError,
     IN_FLIGHT_STATUSES,
+    BLOCKING_STATUSES,
     PAUSED_ERROR_FILTER,
     PAUSED_INTERRUPTED,
     type DueVerdict,
@@ -161,7 +162,7 @@ export async function runSchedulerTick(now: Date = new Date()): Promise<TickResu
     let started = outcomes.length;
 
     for (const series of allSeries) {
-        const inFlight = series.reels.find((r) => IN_FLIGHT_STATUSES.includes(r.generationStatus));
+        const inFlight = series.reels.find((r) => BLOCKING_STATUSES.includes(r.generationStatus));
 
         const verdict: DueVerdict = isDue(
             {

@@ -6,6 +6,7 @@ import { calculateFrameTiming } from "../lib/timing";
 import { resolveTrackUrl } from "../lib/music";
 import { kenBurns, transitionFor, transitionFrames, transitionStyle, hookScale } from "./shotMotion";
 import { resolveMediaUrl } from "../lib/media/resolveMediaUrl";
+import { FactOverlays } from "./FactOverlays";
 
 
 // --- Robust Media Components ---
@@ -168,6 +169,7 @@ export const FacelessReelComposition = ({ reel, captionStyle, musicSettings }: P
     
     // Prioritize live settings if passed as prop, otherwise fallback to baked-in style
     const activeCaptionStyle = captionStyle || reel.captionStyle;
+    const motion = reel.recipe?.motion ?? "standard";
 
     // Memoize timeline
     const timeline = useMemo(() => createTimeline(reel, { 
@@ -251,13 +253,13 @@ export const FacelessReelComposition = ({ reel, captionStyle, musicSettings }: P
                     // How this shot arrives. Most boundaries are hard cuts now;
                     // a dissolve on every one of them was what made the edit
                     // read as a slideshow rather than a cut sequence.
-                    const kind = transitionFor(i, shotFrames);
+                    const kind = transitionFor(i, shotFrames, motion);
                     const { opacity, offsetPercent } = transitionStyle(kind, framesIn);
 
                     // Ken Burns completes inside the shot, and is sized to how
                     // the shot frames its subject. Footage carries its own
                     // movement, so it gets none.
-                    const kb = kenBurns(scene.shotType, framesIn / shotFrames, i);
+                    const kb = kenBurns(scene.shotType, framesIn / shotFrames, i, motion);
                     const transform = isFootage
                         ? undefined
                         : `scale(${(kb.scale * hookScale(frame)).toFixed(4)}) ` +
@@ -269,7 +271,7 @@ export const FacelessReelComposition = ({ reel, captionStyle, musicSettings }: P
                     const nextBoundary = sceneBoundaries[i + 1];
                     const nextStart = nextBoundary?.start ?? (boundary.end + 200);
                     const nextSpan = nextBoundary
-                        ? transitionFrames(transitionFor(i + 1, Math.max(1, nextBoundary.end - nextBoundary.start)))
+                        ? transitionFrames(transitionFor(i + 1, Math.max(1, nextBoundary.end - nextBoundary.start), motion))
                         : 0;
                     const isVisible = frame >= boundary.start && frame <= nextStart + nextSpan;
 
@@ -327,6 +329,15 @@ export const FacelessReelComposition = ({ reel, captionStyle, musicSettings }: P
                     pointerEvents: 'none'
                 }} />
             </AbsoluteFill>
+
+            {/* On-screen place, date, fact and source. Above the picture, below captions. */}
+            {reel.factCards && (
+                <FactOverlays
+                    cards={reel.factCards}
+                    totalMs={(timeline as any).actualDurationMs || 0}
+                    language={reel.language}
+                />
+            )}
 
             {/* 2. Viral Dynamic Subtitles */}
             {(() => {

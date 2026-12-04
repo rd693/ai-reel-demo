@@ -7,6 +7,8 @@ import type {
 import type { ArtStyle, FacelessReel, PublishCopy, Series } from "../../types/series";
 import type { ReelScene, UGCSceneType } from "../../types/reel";
 import { resolveFormat } from "../pipeline/format";
+import { parseRecipe } from "../pipeline/variety";
+import { parseFactCards } from "../pipeline/factCards";
 
 // SQLite stores unions as TEXT and structured values as JSON TEXT. Everything
 // that crosses this boundary gets decoded here so the rest of the app keeps
@@ -93,6 +95,9 @@ export function toReel(row: ReelWithScenes): FacelessReel {
         actualDuration: row.actualDurationMs ?? undefined,
         captionWords: parseJson<unknown[]>(row.captionWords, []),
         publishCopy: row.publishCopy ? parseJson<PublishCopy | undefined>(row.publishCopy, undefined) : undefined,
+        recipe: parseRecipe(row.recipe) ?? undefined,
+        factCards: parseFactCards(row.factCards) ?? undefined,
+        scriptApprovedAt: row.scriptApprovedAt ?? undefined,
         generationStatus: row.generationStatus as FacelessReel["generationStatus"],
         // The pipeline records why a stage failed; without this the UI could
         // only say "failed" and never why.
@@ -127,6 +132,8 @@ export function toSeries(row: SeriesWithReels): Series {
         visualStylePrompt: row.visualStylePrompt ?? undefined,
         deckId: row.deckId ?? undefined,
         usePremiumImageStack: row.usePremiumImageStack,
+        varyReels: row.varyReels,
+        holdForReview: row.holdForReview,
         format: resolveFormat(row.format),
         status: row.status as Series["status"],
         createdAt: row.createdAt,

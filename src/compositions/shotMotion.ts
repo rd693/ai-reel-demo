@@ -41,19 +41,34 @@ export function kenBurns(
     shotType: ShotType | undefined,
     progress: number,
     index: number,
+    profile: MotionProfile = "standard",
 ): { scale: number; x: number; y: number } {
     const move = MOVES[shotType ?? "medium"];
     const t = Math.min(1, Math.max(0, progress));
+    const amp = PROFILE_AMPLITUDE[profile] ?? 1;
 
-    // Alternate direction so two shots in a row never drift the same way.
+    // Alternate direction so two shots in a row never drift the same way. A
+    // calm reel also pulls out now and then instead of always pushing in.
     const direction = index % 2 === 0 ? 1 : -1;
+    const pullOut = profile === "calm" && index % 3 === 2;
+    const from = 1 + (move.fromScale - 1) * amp;
+    const to = 1 + (move.toScale - 1) * amp;
 
     return {
-        scale: move.fromScale + (move.toScale - move.fromScale) * t,
-        x: direction * move.drift * (t - 0.5) * 2,
-        y: -move.rise * t,
+        scale: pullOut ? to + (from - to) * t : from + (to - from) * t,
+        x: direction * move.drift * amp * (t - 0.5) * 2,
+        y: -move.rise * amp * t,
     };
 }
+
+/**
+ * How a reel moves overall, picked per reel (see variety.ts) so the channel
+ * does not share one camera. Calm: slower, smaller moves, more dissolves.
+ * Brisk: bigger moves and more pushes.
+ */
+export type MotionProfile = "calm" | "standard" | "brisk";
+
+const PROFILE_AMPLITUDE: Record<MotionProfile, number> = { calm: 0.6, standard: 1, brisk: 1.35 };
 
 /** Frames a transition occupies. A cut occupies none, which is the point. */
 export function transitionFrames(kind: TransitionKind): number {
@@ -74,10 +89,12 @@ export function transitionFrames(kind: TransitionKind): number {
  */
 const LONG_SHOT_FRAMES = 100; // ~3.3s at 30fps
 
-export function transitionFor(index: number, shotFrames: number): TransitionKind {
+export function transitionFor(index: number, shotFrames: number, profile: MotionProfile = "standard"): TransitionKind {
     if (index === 0) return "cut";
-    if (index % 6 === 0) return "push";
-    if (shotFrames >= LONG_SHOT_FRAMES) return "dissolve";
+    const pushEvery = profile === "brisk" ? 4 : profile === "calm" ? 0 : 6;
+    if (pushEvery && index % pushEvery === 0) return "push";
+    const dissolveFrom = profile === "calm" ? 75 : profile === "brisk" ? 140 : LONG_SHOT_FRAMES;
+    if (shotFrames >= dissolveFrom) return "dissolve";
     return "cut";
 }
 

@@ -71,6 +71,7 @@ export const seriesRepo = {
             "name", "niche", "artStyle", "voiceId", "language",
             "targetDuration", "frequency", "usePremiumImageStack",
             "seriesContext", "visualStylePrompt", "format",
+            "varyReels", "holdForReview",
         ] as const;
         for (const key of scalar) {
             if (patch[key] !== undefined) data[key] = patch[key];

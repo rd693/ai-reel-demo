@@ -296,7 +296,8 @@ something was. Never the anatomy and never the impact.
 ═══════════════════════════════════════
 MANDATORY STORY STRUCTURE
 ═══════════════════════════════════════
-Cover ALL 6 beats IN ORDER. Each % = approximate word allocation:
+Cover ALL 6 beats IN ORDER. Each % = approximate word allocation.
+If the SERIES CONTEXT contains a STORY RECIPE, its OPENING, STORY SHAPE and ENDING replace beats 1 and 6 below and may reorder the rest.
 
 1. HOOK (10%):
    - ONE shocking or counterintuitive fact about ${resolvedSubject}
@@ -551,7 +552,7 @@ ${visualStyleOverride ? `REEL VISUAL OVERRIDE: ${visualStyleOverride}` : ''}
 ${VISUAL_PROMPT_RULES}
 
 SCRIPT WRITING RULES FOR PREMIUM STORIES:
-- IN MEDIA RES HOOK: Start directly in the middle of the most high-stakes, shocking, or emotional scene of the story. Do NOT start with childhood chronological details unless it's a dramatic event.
+- HOOK: If the SERIES CONTEXT contains a STORY RECIPE, open, shape and end the story exactly as it says — it overrides this section. Otherwise start in media res: in the middle of the most high-stakes, shocking, or emotional scene of the story. Never start with childhood chronological details unless it's a dramatic event.
 - NEVER list birthdates or dates dryly. Make every name, place, and event sound like a monumental turning point in human history.
 - Ensure smooth dramatic flow: every scene must end on a hook that drags the viewer into the next.
 

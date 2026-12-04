@@ -43,6 +43,11 @@ model Series {
   // Null keeps the original full-bleed slideshow, so existing series are
   // untouched by the card system until they opt in.
   deckId               String?
+  // Rotate opening, story shape, ending, title shape, length, captions, music
+  // and motion from reel to reel, so the channel does not read as one template.
+  varyReels            Boolean @default(true)
+  // Stop after the script until someone approves it on the reel page.
+  holdForReview        Boolean @default(false)
 
   targetPlatforms String @default("[]") // JSON: ("tiktok"|"instagram"|"youtube")[]
   musicSettings   String // JSON: { enabled, trackId, volume }
@@ -88,6 +93,14 @@ model Reel {
   // JSON: PublishCopy — the title, description, hashtags and tags to paste
   // into the upload form. See src/lib/pipeline/publishCopy.ts.
   publishCopy String?
+
+  // JSON: StoryRecipe — the opening, shape, ending, title shape, length and
+  // look picked for this reel, plus the similarity check. See variety.ts.
+  recipe    String?
+  // JSON: FactCards — place, date, one fact and a source shown on screen.
+  factCards String?
+  // Set when a person approved the script (series with holdForReview).
+  scriptApprovedAt DateTime?
 
   // pending | scripted | voicing | visualizing | rendering | completed | failed
   generationStatus String  @default("pending")

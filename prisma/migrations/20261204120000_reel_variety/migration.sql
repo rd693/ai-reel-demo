@@ -1,0 +1,6 @@
+-- AlterTable
+ALTER TABLE "Series" ADD COLUMN "varyReels" BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE "Series" ADD COLUMN "holdForReview" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "Reel" ADD COLUMN "recipe" TEXT;
+ALTER TABLE "Reel" ADD COLUMN "factCards" TEXT;
+ALTER TABLE "Reel" ADD COLUMN "scriptApprovedAt" DATETIME;

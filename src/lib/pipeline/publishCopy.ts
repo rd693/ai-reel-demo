@@ -1,5 +1,8 @@
+import { randomInt } from "crypto";
+
 import { callJsonLlm } from "../ai/jsonLlm";
 import type { PublishCopy } from "../../types/series";
+import { titleShapeInstruction } from "./variety";
 
 /**
  * The words that go around the video: title, description, hashtags, tags.
@@ -24,7 +27,27 @@ export type PublishCopyInput = {
     artStyle?: string;
     seriesContext?: string | null;
     angle?: string | null;
+    /** What recent uploads looked like, so this one does not look the same. */
+    variety?: {
+        titleShape?: string;
+        recentTitles?: string[];
+        recentHashtags?: string[][];
+    };
+    /** Fixes the description layout, for tests. Picked at random otherwise. */
+    layout?: number;
 };
+
+/**
+ * Description layouts, rotated. One fixed order — hook, summary, names,
+ * question, hashtags — on every upload is the kind of sameness a reviewer
+ * scrolling a channel notices.
+ */
+export const DESCRIPTION_LAYOUTS = [
+    "1. One hook line under 100 characters (it shows before \"more\").\n2. Two to four sentences on what the video covers, naming its people, places and dates.\n3. The key names once more in English/Roman spelling, on one line.\n4. One question inviting viewers to answer in the comments.",
+    "1. Open with the question for the comments.\n2. A short paragraph telling the story's setup without giving away the ending.\n3. One line: \"Names in this video:\" followed by the key names in English/Roman spelling.",
+    "1. A single striking fact from the video as the first line.\n2. Three short lines, each one beat of the story (a place, a moment, a turn), no bullets or emoji.\n3. The key names in English/Roman spelling, on one line.\n4. A one-line invitation to share what they knew before watching.",
+    "1. Two or three sentences of context a viewer would want after watching: what came before or after the story.\n2. The key names in English/Roman spelling, on one line.\n3. A question that asks the viewer's opinion, not a fact.",
+];
 
 /** YouTube's own limits. */
 const MAX_TITLE = 100;
@@ -71,15 +94,10 @@ TITLE
 - No emoji, no ALL CAPS, no hashtags in the title, no clickbait the script does not pay off.
 
 DESCRIPTION
-In the channel language, in this order, separated by blank lines:
-1. One hook line, under 100 characters — it shows before "more".
-2. Two to four sentences saying what the video covers, naming the people, places and dates in it. This is what search reads.
-3. Key names once more in English/Roman spelling, on one line — viewers search both ways.
-4. One question inviting viewers to answer in the comments.
-Do not put hashtags in the description; they are added separately. Do not use the characters < or >.
+In the channel language, following the LAYOUT given with the video, parts separated by blank lines. Name the people, places and dates in it — this is what search reads. Do not put hashtags in the description; they are added separately. Do not use the characters < or >.
 
 HASHTAGS
-3 to 5, each one word with no spaces, starting with #. The first must be #Shorts. Mix the channel language and English. Specific beats generic: #MalikAmbar is worth more than #History.
+3 to 5, each one word with no spaces, starting with #. At least three must be specific to THIS video — its person, place, event or object (#MalikAmbar, #Umberkhind). At most one broad channel tag. Mix the channel language and English. Never reuse the same set as a recent upload.
 
 TAGS
 10 to 20 search phrases a viewer would actually type: the subject in English, in transliteration and in the channel script, plus the broader topic. No "#". No repeats.
@@ -92,6 +110,32 @@ Exactly one of: ${Object.keys(CATEGORIES).join(", ")}.
 
 Return ONLY valid JSON.`;
 
+function varietyNotes(input: PublishCopyInput): string {
+    const v = input.variety;
+    if (!v) return "";
+    const titles = (v.recentTitles ?? []).filter(Boolean).slice(0, 8);
+    const tags = overusedHashtags(v.recentHashtags ?? []);
+    return [
+        v.titleShape ? `\nTITLE SHAPE: ${titleShapeInstruction(v.titleShape)}` : "",
+        titles.length ? `\nRECENT UPLOAD TITLES — the new title must not echo their wording or structure:\n${titles.map((t) => `- ${t}`).join("\n")}` : "",
+        tags.length ? `\nHASHTAGS USED TOO OFTEN LATELY — do not use: ${tags.join(" ")}` : "",
+    ].join("");
+}
+
+/** Hashtags in 3 or more of the last 5 uploads. "#Shorts" is never counted. */
+export function overusedHashtags(recent: string[][]): string[] {
+    const counts = new Map<string, { tag: string; n: number }>();
+    for (const set of recent.slice(0, 5)) {
+        for (const tag of new Set(set.map((t) => t.toLowerCase()))) {
+            if (tag === "#shorts") continue;
+            const entry = counts.get(tag) ?? { tag: set.find((t) => t.toLowerCase() === tag) ?? tag, n: 0 };
+            entry.n++;
+            counts.set(tag, entry);
+        }
+    }
+    return [...counts.values()].filter((e) => e.n >= 3).map((e) => e.tag);
+}
+
 function buildUserPrompt(input: PublishCopyInput): string {
     return `CHANNEL
 Niche: ${input.niche}
@@ -102,6 +146,9 @@ Working title: ${input.title}
 ${input.angle ? `Angle: ${input.angle}\n` : ""}Script:
 ${input.script}
 
+LAYOUT FOR THE DESCRIPTION
+${DESCRIPTION_LAYOUTS[(input.layout ?? 0) % DESCRIPTION_LAYOUTS.length]}
+${varietyNotes(input)}
 Return:
 {
   "title": "...",
@@ -138,11 +185,17 @@ function asStrings(value: unknown): string[] {
     return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
-/** "#Shorts" first, one word each, no duplicates regardless of case. */
-export function normalizeHashtags(raw: string[]): string[] {
-    const seen = new Set<string>();
+/**
+ * One word each, no duplicates regardless of case, nothing on the banned list.
+ *
+ * "#Shorts" used to be forced first on every upload. YouTube classifies Shorts
+ * by length and aspect ratio, so the tag does nothing for reach, and a fixed
+ * first tag is one more line identical across the channel.
+ */
+export function normalizeHashtags(raw: string[], banned: string[] = []): string[] {
+    const seen = new Set<string>(banned.map((t) => t.replace(/^#+/, "").toLowerCase()));
     const out: string[] = [];
-    for (const tag of ["#Shorts", ...raw]) {
+    for (const tag of raw) {
         const word = tag.replace(/^#+/, "").replace(/[\s#<>,.!?'"]/g, "");
         if (!word) continue;
         const key = word.toLowerCase();
@@ -178,7 +231,10 @@ export function fitTags(raw: string[]): string[] {
 }
 
 export function toPublishCopy(raw: RawCopy, input: PublishCopyInput, provider: string): PublishCopy {
-    const hashtags = normalizeHashtags(asStrings(raw.hashtags));
+    const banned = overusedHashtags(input.variety?.recentHashtags ?? []);
+    let hashtags = normalizeHashtags(asStrings(raw.hashtags), banned);
+    // If the ban left almost nothing, the model's own picks are better than none.
+    if (hashtags.length < 2) hashtags = normalizeHashtags(asStrings(raw.hashtags));
 
     const title = clip(asString(raw.title).replace(/#\S+/g, "").replace(/\s+/g, " ").trim() || input.title, MAX_TITLE);
 
@@ -218,10 +274,23 @@ export async function writePublishCopy(input: PublishCopyInput): Promise<Publish
 
     const { data, provider } = await callJsonLlm<RawCopy>({
         system: SYSTEM_PROMPT,
-        user: buildUserPrompt(input),
+        user: buildUserPrompt({ ...input, layout: input.layout ?? randomInt(DESCRIPTION_LAYOUTS.length) }),
         temperature: 0.7,
         label: "publish copy",
     });
 
     return toPublishCopy(data, input, provider);
+}
+
+/**
+ * Adds the fact cards' source to the description, above the hashtag line.
+ * Written once the cards exist, which is after the copy.
+ */
+export function withSource(copy: PublishCopy, source: string | undefined, language: string): PublishCopy {
+    if (!source || copy.description.includes(source)) return copy;
+    const label = language.toLowerCase() === "hindi" ? "स्रोत" : "Source";
+    const tags = copy.hashtags.join(" ");
+    const body = tags && copy.description.endsWith(tags) ? copy.description.slice(0, -tags.length).trimEnd() : copy.description;
+    const description = clip(`${body}\n\n${label}: ${source}`, MAX_DESCRIPTION - tags.length - 2) + (tags ? `\n\n${tags}` : "");
+    return { ...copy, description };
 }

@@ -41,6 +41,10 @@ export interface Series {
     /** Card deck id. Unset means the original full-bleed slideshow. */
     deckId?: string;
     usePremiumImageStack?: boolean; // ✅ Paid/Free stack toggle
+    /** Vary opening, story shape, ending, title, length and look from reel to reel. */
+    varyReels?: boolean;
+    /** Stop after the script until a person approves it. */
+    holdForReview?: boolean;
     format?: ReelFormat; // stills, mixed, or motion — see src/lib/pipeline/format.ts
     captionStyle: {
         // Canonical values. Older rows may hold "double"/"split"/"line";
@@ -73,12 +77,18 @@ export interface FacelessReel extends ReelData {
     format?: ReelFormat; // overrides the series format when set
     /** The deck this reel was printed with, copied from the series at layout time. */
     deckId?: string;
-    generationStatus: "pending" | "scripted" | "voicing" | "visualizing" | "rendering" | "completed" | "failed";
+    generationStatus: "pending" | "scripted" | "review" | "voicing" | "visualizing" | "rendering" | "completed" | "failed";
     generationError?: string; // Why the pipeline stopped, when generationStatus is "failed"
     scheduledFor?: Date;
     publishedAt?: Date;
     /** Upload copy for YouTube, written once the script exists. */
     publishCopy?: PublishCopy;
+    /** The opening, shape, ending, length and look picked for this reel. See variety.ts. */
+    recipe?: import("../lib/pipeline/variety").StoryRecipe;
+    /** Place, date, fact and source shown on screen. See factCards.ts. */
+    factCards?: import("../lib/pipeline/factCards").FactCards;
+    /** When a person approved the script, on a series that holds reels for review. */
+    scriptApprovedAt?: Date;
     musicSettings?: Series['musicSettings'];
     captionStyle?: Series['captionStyle'];
     socialLinks?: {

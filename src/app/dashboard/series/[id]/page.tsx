@@ -552,6 +552,18 @@ export default function SeriesDetailPage() {
                     </div>
                 )}
 
+                {/* Posting pace. A burst of uploads from one channel is a production-line
+                    signal of its own, separate from what the videos look like. */}
+                {(() => {
+                    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+                    const today = reels.filter((r) => r.generationStatus === "completed" && new Date(r.createdAt || 0).getTime() > dayAgo).length;
+                    return today > 2 ? (
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-6 py-4 text-sm font-bold text-amber-800">
+                            {today} reels finished in the last 24 hours. Upload them spread out, one or two a day, rather than all at once.
+                        </div>
+                    ) : null;
+                })()}
+
                 {reels.map((reel, idx) => (
                     <div key={reel.id ?? idx} className="group bg-white rounded-2xl border border-slate-100 shadow-sm hover:shadow-md hover:border-indigo-100 transition-all overflow-hidden">
                         <div className="px-6 py-4 flex items-center justify-between gap-4">
@@ -578,6 +590,8 @@ export default function SeriesDetailPage() {
                                                 {reel.generationStatus === "visualizing" &&
                                                     ` — ${reel.scenes.filter(s => s.backgroundUrl).length}/${reel.scenes.length} images`}
                                             </span>
+                                        ) : reel.generationStatus === "review" ? (
+                                            <span className="text-amber-600 font-bold">Script waiting for your review — open to approve</span>
                                         ) : reel.generationStatus === "failed" ? (
                                             <span className="text-red-600 font-bold">Failed — open to retry</span>
                                         ) : (
@@ -776,6 +790,43 @@ export default function SeriesDetailPage() {
                                                 <div className={`absolute top-1.5 w-5 h-5 bg-white rounded-full transition-all shadow-md ${tempSeries.usePremiumImageStack ? 'left-7.5' : 'left-1.5'}`} />
                                             </button>
                                         </div>
+                                    </div>
+                                </div>
+
+                                <div className="pt-4 space-y-4">
+                                    <label className="text-xs font-black text-slate-400 uppercase flex items-center gap-2 tracking-widest ml-1">
+                                        <Sparkles size={14} /> Keep Reels Original
+                                    </label>
+                                    <div className="bg-slate-50 p-6 rounded-[2rem] space-y-5 border-2 border-slate-100">
+                                        {([
+                                            {
+                                                key: "varyReels" as const,
+                                                title: "Vary every reel",
+                                                hint: "Different opening, story shape, ending, title style, length, captions, motion and music each time, plus on-screen place, date, fact and source cards. Overrides the caption style and music below for new reels.",
+                                                on: tempSeries.varyReels !== false,
+                                            },
+                                            {
+                                                key: "holdForReview" as const,
+                                                title: "Hold scripts for my review",
+                                                hint: "Each new reel stops after its script. Read it, edit it, then approve before voice and images are made.",
+                                                on: !!tempSeries.holdForReview,
+                                            },
+                                        ]).map((t) => (
+                                            <div key={t.key} className="flex items-center justify-between gap-4">
+                                                <div>
+                                                    <span className="text-base font-black text-slate-800 block">{t.title}</span>
+                                                    <span className="text-[10px] text-slate-400 font-bold block mt-0.5">{t.hint}</span>
+                                                </div>
+                                                <button
+                                                    aria-label={t.title}
+                                                    aria-pressed={t.on}
+                                                    onClick={() => setTempSeries({ ...tempSeries, [t.key]: !t.on })}
+                                                    className={`shrink-0 w-14 h-8 rounded-full transition-all relative ${t.on ? 'bg-indigo-600' : 'bg-slate-300'}`}
+                                                >
+                                                    <div className={`absolute top-1.5 w-5 h-5 bg-white rounded-full transition-all shadow-md ${t.on ? 'left-7.5' : 'left-1.5'}`} />
+                                                </button>
+                                            </div>
+                                        ))}
                                     </div>
                                 </div>
 

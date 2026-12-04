@@ -9,6 +9,7 @@ import { resolveMediaUrl } from "@/lib/media/resolveMediaUrl";
 import { Series, FacelessReel } from "@/types/series";
 import { createTimeline } from "@/agents/timelineAgent";
 import { PublishCopyPanel } from "@/components/PublishCopyPanel";
+import { OriginalityPanel } from "@/components/OriginalityPanel";
 import { DeleteButton } from "@/components/DeleteButton";
 import { isPausedError } from "@/lib/scheduler/schedule";
 
@@ -411,6 +412,13 @@ export default function ReelDetailPage() {
                                         Runs on the server — you can close this tab.
                                     </p>
                                 </div>
+                            ) : reel.generationStatus === "review" ? (
+                                <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950 p-6 text-center">
+                                    <h3 className="text-base font-bold mb-2 text-amber-400">Script waiting for review</h3>
+                                    <p className="text-slate-400 text-[11px] leading-relaxed font-medium">
+                                        Read and approve it in the Originality panel. Voice and images are made after you approve.
+                                    </p>
+                                </div>
                             ) : reel.generationStatus === "failed" ? (
                                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950 p-6 text-center">
                                     <h3 className={`text-base font-bold mb-2 ${isPausedError(reel.generationError) ? "text-amber-400" : "text-red-400"}`}>
@@ -554,6 +562,8 @@ export default function ReelDetailPage() {
                             </span>
                         </div>
                     </div>
+
+                    <OriginalityPanel reel={reel} onChange={setReel} />
 
                     <PublishCopyPanel
                         reelId={reel.id!}

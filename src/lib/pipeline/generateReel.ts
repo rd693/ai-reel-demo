@@ -13,7 +13,7 @@ import { transcribeAudio } from "../audio/transcribe";
 import { persistMedia } from "../media/persistDataUrl";
 import { assignSceneTimings, estimateCaptionWords, resolveDurationMs } from "./timing";
 import { planShots, summarizeShotPlan } from "./shotPlan";
-import { writePublishCopy } from "./publishCopy";
+import { withSource, writePublishCopy } from "./publishCopy";
 import { writeShotPrompts } from "./shotPrompts";
 import { reviewImage } from "../visuals/reviewImage";
 import { isOnline } from "../net/online";
@@ -21,6 +21,20 @@ import { PAUSED_NO_INTERNET } from "../scheduler/schedule";
 import { assignShotMedia, resolveFormat } from "./format";
 import { planCards } from "./planCards";
 import { resolveDeck } from "../../compositions/cards/deck";
+import {
+    captionStyleFor,
+    classifyTitle,
+    parseRecipe,
+    pickRecipe,
+    recipeBrief,
+    type RecentReel,
+    type StoryRecipe,
+} from "./variety";
+import { checkSimilarity } from "./similarity";
+import { recentReels } from "./recentReels";
+import { retitle } from "./retitle";
+import { writeFactCards } from "./factCards";
+import { trackForMood } from "../audio/moodMusic";
 
 // Reported stages, in order. These drive the UI only.
 export const STAGES = ["pending", "scripted", "voicing", "visualizing", "completed"] as const;
@@ -152,9 +166,33 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
     const artStyle = options.artStyle ?? row.artStyle ?? series.artStyle;
     const usePremium = row.usePremiumImageStack || series.usePremiumImageStack;
     const format = resolveFormat(row.format, series.format);
-    const targetDuration = series.targetDuration || 60;
     // A series without a deck keeps the original full-bleed slideshow.
     const deck = series.deckId ? resolveDeck(series.deckId) : null;
+
+    // ── Recipe: what makes this reel different from the last ones ────────
+    // Picked once, before the script, and kept on the reel so a resume and
+    // the next reel both see it. A card reel keeps its deck's look, so only
+    // the story parts of the recipe apply there.
+    const varied = series.varyReels;
+    const recent: RecentReel[] = varied ? await recentReels(series.id, reelId) : [];
+    let recipe: StoryRecipe | null = parseRecipe(row.recipe);
+    // Only for a reel that has no script yet: resuming an older reel must not
+    // change the look it was made with.
+    if (varied && !recipe && !inspect(row).hasScript) {
+        recipe = pickRecipe(recent, { seriesTarget: series.targetDuration || 60 });
+        const look = deck ? undefined : captionStyleFor(recipe.captionLook);
+        await reelRepo.update(reelId, { recipe, ...(look ? { captionStyle: look } : {}) });
+        console.log(
+            `[pipeline ${reelId}] recipe — opening ${recipe.opening}, shape ${recipe.shape}, ending ${recipe.ending}, ` +
+                `title ${recipe.titleShape}, ${recipe.targetSeconds}s, captions ${recipe.captionLook}, motion ${recipe.motion}`,
+        );
+    }
+    const saveRecipe = async (patch: Partial<StoryRecipe>) => {
+        if (!recipe) return;
+        recipe = { ...recipe, ...patch };
+        await reelRepo.update(reelId, { recipe });
+    };
+    const targetDuration = recipe?.targetSeconds ?? (series.targetDuration || 60);
 
     const progress = inspect(row);
     console.log(
@@ -170,29 +208,77 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
             // first and the narration has to pay it off, so both the title and
             // the angle go to the writer as context rather than being applied
             // to the finished script.
-            const brief =
-                [
-                    series.seriesContext,
-                    options.topicTitle
-                        ? `This reel is titled "${options.topicTitle}" and the narration must deliver exactly that promise.`
-                        : null,
-                    options.topicAngle ? `Angle to take: ${options.topicAngle}` : null,
-                ]
-                    .filter(Boolean)
-                    .join(" ") || undefined;
+            const writeScript = (feedback?: string[]) => {
+                const brief =
+                    [
+                        series.seriesContext,
+                        options.topicTitle
+                            ? `This reel is titled "${options.topicTitle}" and the narration must deliver exactly that promise.`
+                            : null,
+                        options.topicAngle ? `Angle to take: ${options.topicAngle}` : null,
+                        recipe && !options.customScript ? recipeBrief(recipe, recent, feedback) : null,
+                    ]
+                        .filter(Boolean)
+                        .join("\n\n") || undefined;
 
-            const script = await generateScriptWithAI(
-                options.niche ?? series.niche,
-                language,
-                targetDuration,
-                options.customScript,
-                artStyle,
-                options.subject ?? series.niche,
-                brief,
-                series.visualStylePrompt ?? undefined,
-                options.visualStyleOverride ?? row.visualStyleOverride ?? undefined,
-                usePremium,
-            );
+                return generateScriptWithAI(
+                    options.niche ?? series.niche,
+                    language,
+                    targetDuration,
+                    options.customScript,
+                    artStyle,
+                    options.subject ?? series.niche,
+                    brief,
+                    series.visualStylePrompt ?? undefined,
+                    options.visualStyleOverride ?? row.visualStyleOverride ?? undefined,
+                    usePremium,
+                );
+            };
+
+            let script = await writeScript();
+            let title = options.topicTitle || script.title || series.niche;
+
+            // ── Similarity check, before any money goes on voice and images ──
+            // One rewrite at most: it costs a script call, and a second miss
+            // is better flagged on the reel page than looped on.
+            let similarity = varied ? checkSimilarity({ title, script: script.script }, recent) : null;
+            const storyIssues = (r: typeof similarity) => (r?.issues ?? []).filter((i) => !i.includes("titles are also"));
+            if (similarity && storyIssues(similarity).length && !options.customScript) {
+                console.warn(`[pipeline ${reelId}] script too close to recent reels: ${storyIssues(similarity).join(" | ")} — rewriting`);
+                const second = await writeScript(storyIssues(similarity)).catch(() => null);
+                if (second?.script) {
+                    const recheck = checkSimilarity({ title, script: second.script }, recent);
+                    if (storyIssues(recheck).length <= storyIssues(similarity).length) {
+                        script = second;
+                        similarity = { ...recheck, rewritten: true };
+                    }
+                }
+            }
+
+            // ── Title shape ──────────────────────────────────────────────
+            // A planned title keeps its shape when the channel has not used
+            // that shape lately; otherwise it is rewritten into the recipe's.
+            if (recipe && !options.customScript) {
+                const shape = classifyTitle(title);
+                const lately = recent.slice(0, 3).map((r) => r.recipe?.titleShape ?? classifyTitle(r.youtubeTitle || r.title));
+                if (lately.includes(shape) && shape !== recipe.titleShape) {
+                    const rewritten = await retitle({
+                        title,
+                        script: script.script,
+                        language,
+                        shape: recipe.titleShape,
+                        avoid: recent.map((r) => r.youtubeTitle || r.title),
+                    }).catch(() => null);
+                    if (rewritten) {
+                        console.log(`[pipeline ${reelId}] title reshaped: "${title}" → "${rewritten}"`);
+                        await saveRecipe({ originalTitle: title });
+                        title = rewritten;
+                    }
+                }
+                await saveRecipe({ titleShape: classifyTitle(title) });
+                similarity = { ...checkSimilarity({ title, script: script.script }, recent), rewritten: similarity?.rewritten };
+            }
+            if (similarity) await saveRecipe({ similarity });
 
             // A caller-supplied script is authoritative; the model may only
             // shape it into scenes, never rewrite the words.
@@ -200,7 +286,7 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
             if (!finalScript) throw new Error("Script generation returned no text");
 
             await reelRepo.update(reelId, {
-                businessName: options.topicTitle || script.title || series.niche,
+                businessName: title,
                 script: finalScript,
                 artStyle: artStyle as never,
                 seed: row.seed ?? Math.floor(Math.random() * 2147483647),
@@ -219,6 +305,13 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
         let current = await reelRepo.getById(reelId);
         if (!current) throw new Error("Reel disappeared mid-generation");
 
+        // ── Review: a person reads the script before anything is paid for ──
+        if (series.holdForReview && !current.scriptApprovedAt) {
+            console.log(`[pipeline ${reelId}] waiting for script approval`);
+            await reelRepo.setStatus(reelId, "review");
+            return;
+        }
+
         // ── Upload copy: title, description, hashtags, tags ──────────────
         // Needs only the script, so it runs here rather than at the end. It
         // is not a stage the reel waits on: a reel without copy is still a
@@ -233,6 +326,13 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
                     artStyle,
                     seriesContext: series.seriesContext,
                     angle: options.topicAngle,
+                    variety: varied
+                        ? {
+                              titleShape: recipe?.titleShape,
+                              recentTitles: recent.map((r) => r.youtubeTitle || r.title),
+                              recentHashtags: recent.map((r) => r.hashtags ?? []),
+                          }
+                        : undefined,
                 });
                 await reelRepo.update(reelId, { publishCopy: copy });
                 console.log(`[pipeline ${reelId}] upload copy — "${copy.title}"`);
@@ -370,6 +470,47 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
                 ...(deck ? { deckId: deck.id } : {}),
             });
             await reelRepo.setStatus(reelId, "voicing");
+        }
+
+        // ── Fact cards and music mood ─────────────────────────────────────
+        // Need the word timings, so they follow the voiceover. Neither is a
+        // stage the reel waits on: a failure leaves a reel without cards.
+        current = await reelRepo.getById(reelId);
+        if (!current) throw new Error("Reel disappeared mid-generation");
+        if (recipe && !deck && !current.factCards && current.captionWords?.length && current.actualDuration) {
+            try {
+                const cards = await writeFactCards({
+                    title: current.businessName,
+                    script: current.script,
+                    language,
+                    words: current.captionWords,
+                    durationMs: current.actualDuration,
+                });
+                await reelRepo.update(reelId, {
+                    factCards: cards,
+                    ...(current.publishCopy && cards.source
+                        ? { publishCopy: withSource(current.publishCopy, cards.source, language) }
+                        : {}),
+                });
+                console.log(
+                    `[pipeline ${reelId}] fact cards — ${cards.place?.name ?? "no place"}, ${cards.when ?? "no date"}, ` +
+                        `${cards.source ? "source" : "no source"}, mood ${cards.mood ?? "?"}`,
+                );
+
+                const music = current.musicSettings ?? (JSON.parse(series.musicSettings) as typeof current.musicSettings);
+                if (cards.mood && music && music.enabled !== false) {
+                    const track = await trackForMood(
+                        cards.mood,
+                        recent.map((r) => r.musicTrack ?? "").filter(Boolean),
+                    );
+                    if (track) {
+                        await reelRepo.update(reelId, { musicSettings: { ...music, enabled: true, trackId: track } });
+                        await saveRecipe({ mood: cards.mood, musicTrack: track });
+                    }
+                }
+            } catch (error) {
+                console.warn(`[pipeline ${reelId}] fact cards skipped:`, error instanceof Error ? error.message : error);
+            }
         }
 
         // ── Stage 3: visuals ──────────────────────────────────────────────
