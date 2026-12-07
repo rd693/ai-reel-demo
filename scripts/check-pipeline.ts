@@ -20,6 +20,8 @@ import { classifyTitle, makeRng, overusedOpeners, pickLength, pickRecipe, recipe
 import { checkSimilarity, endsOnMoral } from "../src/lib/pipeline/similarity";
 import { anchorTime, toFactCards } from "../src/lib/pipeline/factCards";
 import { resplitScript } from "../src/lib/pipeline/resplit";
+import { rankTags, titleHead, type TagDiscovery } from "../src/lib/trends/youtubeTags";
+import { chooseTags } from "../src/lib/pipeline/publishCopy";
 import { applyShotPrompts, cleanShotPrompt, type ShotBrief } from "../src/lib/pipeline/shotPrompts";
 import { parseReview } from "../src/lib/visuals/reviewImage";
 import { adultsOnly } from "../src/lib/visuals/adultsOnly";
@@ -377,6 +379,34 @@ console.log("\nfact cards and review");
     const base = toPublishCopy({ title: "t", description: "Body", hashtags: ["#Kalinjar"] }, { title: "t", script: "s", niche: "h", language: "hindi" }, "test");
     const sourced = withSource(base, "Jadunath Sarkar, Shivaji and His Times", "hindi");
     check("the source goes above the hashtag line", sourced.description.endsWith("#Kalinjar") && sourced.description.includes("स्रोत: Jadunath Sarkar"));
+}
+
+console.log("\ntags from youtube");
+{
+    const videos = [
+        { channel: "History Express", tags: ["murud janjira fort history", "Shorts", "History Express"], hashtags: [], weight: 3 },
+        { channel: "Traveller Rishabh", tags: ["Murud Janjira Fort History", "alibaug tourist places"], hashtags: [], weight: 1 },
+        { channel: "Kile", tags: ["murud janjira fort history", "my channel tag"], hashtags: [], weight: 1 },
+        { channel: "Kile", tags: ["my channel tag"], hashtags: [], weight: 1 },
+    ];
+    const ranked = rankTags(videos, (v) => v.tags);
+    check("a tag counts only when two channels use it", ranked.length === 1 && ranked[0].channels === 3, JSON.stringify(ranked));
+    check("generic tags and channel names are dropped", !ranked.some((t) => /shorts|history express/i.test(t.tag)));
+    check("the opening name of a Hindi title is the search head", titleHead("मुरुड जंजीरा के खारे समंदर में मीठा पानी कहाँ से आया?") === "मुरुड जंजीरा");
+
+    const d: TagDiscovery = {
+        queries: ["q"], videosSeen: 4, fetchedAt: "",
+        tags: [{ tag: "murud janjira fort history", channels: 3, score: 5 }, { tag: "janjira killa", channels: 2, score: 2 }],
+        hashtags: [], searches: ["murud janjira history"],
+    };
+    const chosen = chooseTags(["invented phrase", "Murud Janjira History", "janjira killa"], d);
+    check("found tags come before invented ones", chosen.tags[0] === "Murud Janjira History" && chosen.tags[chosen.tags.length - 1] === "invented phrase", chosen.tags.join(" | "));
+    check("a short list is topped up from what most channels use", chosen.tags.includes("murud janjira fort history") && chosen.fromYouTube === 3);
+    const enough = chooseTags(["a b", "c d", "e f", "g h", "i j", "k l"].map((t, i) => (i === 0 ? "murud janjira history" : t)), {
+        ...d,
+        searches: ["murud janjira history", "c d", "e f", "g h", "i j", "k l"],
+    });
+    check("a full list from the model gets nothing added", !enough.tags.includes("murud janjira fort history"));
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

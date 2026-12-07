@@ -3,6 +3,7 @@ import { randomInt } from "crypto";
 import { callJsonLlm } from "../ai/jsonLlm";
 import type { PublishCopy } from "../../types/series";
 import { titleShapeInstruction } from "./variety";
+import { discoverTags, tagKey, titleHead, type TagDiscovery } from "../trends/youtubeTags";
 
 /**
  * The words that go around the video: title, description, hashtags, tags.
@@ -33,6 +34,13 @@ export type PublishCopyInput = {
         recentTitles?: string[];
         recentHashtags?: string[][];
     };
+    /** What the video depicts, in English — the search query for tag discovery. */
+    subject?: string | null;
+    /**
+     * Tags already discovered on YouTube for this reel. Passed on a rewrite so
+     * the same lookup is not paid for twice; null means "do not look up".
+     */
+    discovered?: TagDiscovery | null;
     /** Fixes the description layout, for tests. Picked at random otherwise. */
     layout?: number;
 };
@@ -97,10 +105,10 @@ DESCRIPTION
 In the channel language, following the LAYOUT given with the video, parts separated by blank lines. Name the people, places and dates in it — this is what search reads. Do not put hashtags in the description; they are added separately. Do not use the characters < or >.
 
 HASHTAGS
-3 to 5, each one word with no spaces, starting with #. At least three must be specific to THIS video — its person, place, event or object (#MalikAmbar, #Umberkhind). At most one broad channel tag. Mix the channel language and English. Never reuse the same set as a recent upload.
+3 to 5, each one word with no spaces, starting with #. Prefer hashtags from the YouTube list when they fit this video. At least three must be specific to THIS video — its person, place, event or object (#MalikAmbar, #Umberkhind). At most one broad channel tag. Mix the channel language and English. Never reuse the same set as a recent upload.
 
 TAGS
-10 to 20 search phrases a viewer would actually type: the subject in English, in transliteration and in the channel script, plus the broader topic. No "#". No repeats.
+10 to 20 search phrases. When you are given WHAT YOUTUBE SHOWS FOR THIS SUBJECT, build the tags from it: phrases viewers type into YouTube search, and tags several channels already use on videos about this subject. Pick the ones that describe THIS video (skip travel vlogs, tourism and other angles it does not cover). Add a tag of your own only for something in this video none of the found ones covers. Without that list, write phrases a viewer would type: the subject in English, in transliteration and in the channel script, plus the broader topic. No "#". No repeats.
 
 PINNED COMMENT
 One short question, in the channel language, that viewers can answer in a word or two.
@@ -136,6 +144,51 @@ export function overusedHashtags(recent: string[][]): string[] {
     return [...counts.values()].filter((e) => e.n >= 3).map((e) => e.tag);
 }
 
+function discoveryNotes(d: TagDiscovery | null | undefined): string {
+    if (!d || (!d.tags.length && !d.searches.length && !d.hashtags.length)) return "";
+    return [
+        `\nWHAT YOUTUBE SHOWS FOR THIS SUBJECT (searched: ${d.queries.join(" / ")}; ${d.videosSeen} videos read)`,
+        d.searches.length ? `What viewers type into YouTube search:\n${d.searches.map((t) => `- ${t}`).join("\n")}` : "",
+        d.tags.length
+            ? `Tags used by several channels on these videos (channels using it):\n${d.tags.map((t) => `- ${t.tag} (${t.channels})`).join("\n")}`
+            : "",
+        d.hashtags.length ? `Hashtags those videos use: ${d.hashtags.map((t) => t.tag).join(" ")}` : "",
+    ]
+        .filter(Boolean)
+        .join("\n");
+}
+
+/** Tags with at least this many channels behind them can fill a short list. */
+const CONSENSUS_CHANNELS = 3;
+
+/** Below this many found tags, the strongest consensus tags are added. */
+const MIN_FOUND_TAGS = 6;
+
+/**
+ * Final tag list: found-on-YouTube tags first, then the model's own.
+ *
+ * The model chooses from the discovered list, because only it knows what this
+ * video covers: the subject's most common tags include travel-vlog ones
+ * ("beach", "drone", "guide") that would mislabel a history reel. Code only
+ * orders the found ones first, since the 500-character budget cuts from the
+ * end, and tops up from the strongest consensus when the model found too few.
+ */
+export function chooseTags(modelTags: string[], d: TagDiscovery | null | undefined): { tags: string[]; fromYouTube: number } {
+    if (!d) return { tags: fitTags(modelTags), fromYouTube: 0 };
+    const verified = new Set([...d.tags.map((t) => tagKey(t.tag)), ...d.searches.map(tagKey)]);
+    const picked = modelTags.filter((t) => verified.has(tagKey(t)));
+    const consensus =
+        picked.length >= MIN_FOUND_TAGS
+            ? []
+            : d.tags
+                  .filter((t) => t.channels >= CONSENSUS_CHANNELS)
+                  .map((t) => t.tag)
+                  .slice(0, MIN_FOUND_TAGS - picked.length);
+    const own = modelTags.filter((t) => !verified.has(tagKey(t)));
+    const tags = fitTags([...picked, ...consensus, ...own]);
+    return { tags, fromYouTube: tags.filter((t) => verified.has(tagKey(t))).length };
+}
+
 function buildUserPrompt(input: PublishCopyInput): string {
     return `CHANNEL
 Niche: ${input.niche}
@@ -148,7 +201,7 @@ ${input.script}
 
 LAYOUT FOR THE DESCRIPTION
 ${DESCRIPTION_LAYOUTS[(input.layout ?? 0) % DESCRIPTION_LAYOUTS.length]}
-${varietyNotes(input)}
+${varietyNotes(input)}${discoveryNotes(input.discovered)}
 Return:
 {
   "title": "...",
@@ -255,7 +308,23 @@ export function toPublishCopy(raw: RawCopy, input: PublishCopyInput, provider: s
         title,
         description,
         hashtags,
-        tags: fitTags(asStrings(raw.tags)),
+        ...(() => {
+            const { tags, fromYouTube } = chooseTags(asStrings(raw.tags), input.discovered);
+            const verified = new Set((input.discovered?.hashtags ?? []).map((h) => tagKey(h.tag)));
+            return {
+                tags,
+                tagSources: input.discovered
+                    ? {
+                          fromYouTube,
+                          hashtagsFromYouTube: hashtags.filter((h) => verified.has(tagKey(h))).length,
+                          videosSeen: input.discovered.videosSeen,
+                          searchPhrases: input.discovered.searches.length,
+                          queries: input.discovered.queries,
+                      }
+                    : undefined,
+                discovery: input.discovered ?? undefined,
+            };
+        })(),
         pinnedComment: asString(raw.pinnedComment).replace(/[<>]/g, "") || undefined,
         settings: {
             category,
@@ -271,6 +340,17 @@ export function toPublishCopy(raw: RawCopy, input: PublishCopyInput, provider: s
 
 export async function writePublishCopy(input: PublishCopyInput): Promise<PublishCopy> {
     if (!input.script.trim()) throw new Error("A reel needs a script before it can have upload copy");
+
+    // Real tags first: what YouTube shows for this subject. Failure here only
+    // means the copy is written without them, and says so.
+    const discovered =
+        input.discovered !== undefined
+            ? input.discovered
+            : await discoverTags({
+                  queries: [input.subject ?? "", titleHead(input.title)],
+                  language: LANGUAGE_CODES[input.language.toLowerCase()],
+              }).catch(() => null);
+    input = { ...input, discovered };
 
     const { data, provider } = await callJsonLlm<RawCopy>({
         system: SYSTEM_PROMPT,

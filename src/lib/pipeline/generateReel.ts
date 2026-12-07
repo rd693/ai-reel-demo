@@ -326,6 +326,7 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
                     artStyle,
                     seriesContext: series.seriesContext,
                     angle: options.topicAngle,
+                    subject: options.subject,
                     variety: varied
                         ? {
                               titleShape: recipe?.titleShape,

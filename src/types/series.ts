@@ -133,6 +133,16 @@ export interface PublishCopy {
          */
         alteredContent: boolean;
     };
+    /** How many tags and hashtags came from YouTube rather than the model. */
+    tagSources?: {
+        fromYouTube: number;
+        hashtagsFromYouTube: number;
+        videosSeen: number;
+        searchPhrases: number;
+        queries: string[];
+    };
+    /** The YouTube lookup itself, kept so a rewrite does not repeat it. */
+    discovery?: import("../lib/trends/youtubeTags").TagDiscovery;
     generatedAt: string;
     provider: string;
 }

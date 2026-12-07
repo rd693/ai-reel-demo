@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { PublishCopy } from "@/types/series";
 import { prisma } from "@/lib/db/client";
 import { reelRepo } from "@/lib/db/reelRepo";
 import { withSource, writePublishCopy } from "@/lib/pipeline/publishCopy";
@@ -31,7 +32,7 @@ export async function POST(_req: Request, { params }: Params) {
         // The planned angle is what the title was written to promise.
         const topic = await prisma.topicIdea.findFirst({
             where: { usedReelId: reelId },
-            select: { angle: true },
+            select: { angle: true, subject: true },
         });
 
         const copy = await writePublishCopy({
@@ -42,6 +43,10 @@ export async function POST(_req: Request, { params }: Params) {
             artStyle: row.artStyle ?? row.series.artStyle,
             seriesContext: row.series.seriesContext,
             angle: topic?.angle,
+            subject: topic?.subject,
+            // A recent lookup is reused: tags on a subject do not move in days,
+            // and each lookup costs ~200 units of YouTube quota.
+            discovered: recentDiscovery(row.publishCopy),
             variety: row.series.varyReels ? await varietyFor(row.seriesId, reelId, row.recipe) : undefined,
         });
         const language = row.language ?? row.series.language;
@@ -63,4 +68,21 @@ async function varietyFor(seriesId: string, reelId: string, recipe: string | nul
         recentTitles: recent.map((r) => r.youtubeTitle || r.title),
         recentHashtags: recent.map((r) => r.hashtags ?? []),
     };
+}
+
+const DISCOVERY_FRESH_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** The stored YouTube lookup if it is recent; undefined means look it up again. */
+function recentDiscovery(raw: string | null) {
+    const found = parsePublishCopy(raw)?.discovery;
+    return found && Date.now() - Date.parse(found.fetchedAt) < DISCOVERY_FRESH_MS ? found : undefined;
+}
+
+function parsePublishCopy(raw: string | null): PublishCopy | null {
+    if (!raw) return null;
+    try {
+        return JSON.parse(raw) as PublishCopy;
+    } catch {
+        return null;
+    }
 }

@@ -69,8 +69,20 @@ export function PublishCopyPanel({
                 <div className="space-y-5">
                     <Field label="Title" text={copy.title} hint={`${copy.title.length}/100`} />
                     <Field label="Description" text={copy.description} multiline />
-                    <Field label="Hashtags" text={copy.hashtags.join(" ")} />
-                    <Field label="Tags" text={copy.tags.join(", ")} hint={`${copy.tags.length} tags`} />
+                    <Field
+                        label="Hashtags"
+                        text={copy.hashtags.join(" ")}
+                        hint={copy.tagSources ? `${copy.tagSources.hashtagsFromYouTube} of ${copy.hashtags.length} used on matching videos` : undefined}
+                    />
+                    <Field
+                        label="Tags"
+                        text={copy.tags.join(", ")}
+                        hint={
+                            copy.tagSources
+                                ? `${copy.tagSources.fromYouTube} of ${copy.tags.length} found on YouTube (${copy.tagSources.videosSeen} videos, ${copy.tagSources.searchPhrases} search phrases)`
+                                : `${copy.tags.length} tags, not checked against YouTube — rewrite to check`
+                        }
+                    />
                     {copy.pinnedComment && <Field label="Pinned comment" text={copy.pinnedComment} />}
 
                     <div className="grid grid-cols-2 gap-3 pt-2">
