@@ -24,6 +24,7 @@ import { resolveDeck } from "../../compositions/cards/deck";
 import {
     captionStyleFor,
     classifyTitle,
+    hasNameHead,
     parseRecipe,
     pickRecipe,
     recipeBrief,
@@ -35,6 +36,7 @@ import { recentReels } from "./recentReels";
 import { retitle } from "./retitle";
 import { writeFactCards } from "./factCards";
 import { trackForMood } from "../audio/moodMusic";
+import { performanceSignals } from "../trends/channelStats";
 
 // Reported stages, in order. These drive the UI only.
 export const STAGES = ["pending", "scripted", "voicing", "visualizing", "completed"] as const;
@@ -175,6 +177,8 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
     // the story parts of the recipe apply there.
     const varied = series.varyReels;
     const recent: RecentReel[] = varied ? await recentReels(series.id, reelId) : [];
+    // Real YouTube results: which titles and stories this audience watched.
+    const performance = varied ? await performanceSignals(series.id).catch(() => ({ winners: [], flops: [] })) : { winners: [], flops: [] };
     let recipe: StoryRecipe | null = parseRecipe(row.recipe);
     // Only for a reel that has no script yet: resuming an older reel must not
     // change the look it was made with.
@@ -261,13 +265,17 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
             if (recipe && !options.customScript) {
                 const shape = classifyTitle(title);
                 const lately = recent.slice(0, 3).map((r) => r.recipe?.titleShape ?? classifyTitle(r.youtubeTitle || r.title));
-                if (lately.includes(shape) && shape !== recipe.titleShape) {
+                const shapeRepeats = lately.includes(shape) && shape !== recipe.titleShape;
+                // Every title leads with a name the audience knows; a queued
+                // title without one is rewritten even when its shape is fresh.
+                if (shapeRepeats || !hasNameHead(title)) {
                     const rewritten = await retitle({
                         title,
                         script: script.script,
                         language,
-                        shape: recipe.titleShape,
+                        shape: shapeRepeats ? recipe.titleShape : shape,
                         avoid: recent.map((r) => r.youtubeTitle || r.title),
+                        winners: performance.winners,
                     }).catch(() => null);
                     if (rewritten) {
                         console.log(`[pipeline ${reelId}] title reshaped: "${title}" → "${rewritten}"`);
@@ -330,6 +338,7 @@ async function runPipeline(reelId: string, options: GenerateOptions): Promise<vo
                     variety: varied
                         ? {
                               titleShape: recipe?.titleShape,
+                              winningTitles: performance.winners,
                               recentTitles: recent.map((r) => r.youtubeTitle || r.title),
                               recentHashtags: recent.map((r) => r.hashtags ?? []),
                           }

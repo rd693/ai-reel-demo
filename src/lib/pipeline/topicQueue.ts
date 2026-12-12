@@ -1,6 +1,7 @@
 import { prisma } from "../db/client";
 import { topicRepo, type TopicIdea } from "../db/topicRepo";
 import { planTopics } from "./planTopics";
+import { performanceSignals } from "../trends/channelStats";
 import type { TrendSignals } from "../trends";
 
 /**
@@ -56,7 +57,7 @@ export async function refillQueue(
         seriesContext: series.seriesContext,
         targetDuration: series.targetDuration || 60,
         avoidTitles,
-        winners: await topicRepo.winningReelTitles(seriesId),
+        ...(await performanceSignals(seriesId)),
         count: options.count ?? DEFAULT_PLAN_COUNT,
         geo: options.geo,
     });

@@ -3,6 +3,7 @@ import { topicRepo, type TopicIdea } from "../db/topicRepo";
 import { callJsonLlm } from "../ai/jsonLlm";
 import { collectTrendSignals, renderTrendBriefing, type TrendSignals } from "../trends";
 import { judgeTopics, sanitizeTopics } from "./planTopics";
+import { performanceSignals } from "../trends/channelStats";
 
 /**
  * Finds more topics like a reel that performed.
@@ -178,13 +179,15 @@ Return ${candidateCount} topics, best first:
     });
 
     const candidates = sanitizeTopics(data, candidateCount);
+    const performance = await performanceSignals(series.id);
     const topics = await judgeTopics(candidates, {
         keep: count,
         niche: series.niche,
         language,
         targetDuration: series.targetDuration || 60,
         avoidTitles,
-        winners: [reel.title],
+        winners: [reel.title, ...performance.winners],
+        flops: performance.flops,
     });
 
     const { inserted, duplicates } = await topicRepo.insertMany(series.id, topics, {

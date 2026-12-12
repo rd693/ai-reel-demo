@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/client";
 import { reelRepo } from "@/lib/db/reelRepo";
 import { withSource, writePublishCopy } from "@/lib/pipeline/publishCopy";
 import { recentReels } from "@/lib/pipeline/recentReels";
+import { performanceSignals } from "@/lib/trends/channelStats";
 import { parseRecipe } from "@/lib/pipeline/variety";
 import { parseFactCards } from "@/lib/pipeline/factCards";
 
@@ -65,6 +66,7 @@ async function varietyFor(seriesId: string, reelId: string, recipe: string | nul
     const recent = await recentReels(seriesId, reelId);
     return {
         titleShape: parseRecipe(recipe)?.titleShape,
+        winningTitles: (await performanceSignals(seriesId)).winners,
         recentTitles: recent.map((r) => r.youtubeTitle || r.title),
         recentHashtags: recent.map((r) => r.hashtags ?? []),
     };

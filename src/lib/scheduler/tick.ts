@@ -1,6 +1,7 @@
 import { prisma } from "../db/client";
 import { reelRepo } from "../db/reelRepo";
 import { generateReel, isGenerating } from "../pipeline/generateReel";
+import { syncIfStale } from "../trends/channelStats";
 import { nextTopicFor, topicOptionsForReel } from "../pipeline/topicQueue";
 import { isOnline } from "../net/online";
 import { topicRepo } from "../db/topicRepo";
@@ -160,6 +161,12 @@ export async function runSchedulerTick(now: Date = new Date()): Promise<TickResu
     });
 
     let started = outcomes.length;
+
+    // View counts, at most twice a day per series: cheap (a few quota units)
+    // and what the planner judges winners by.
+    if (online) {
+        for (const series of allSeries) await syncIfStale(series.id);
+    }
 
     for (const series of allSeries) {
         const inFlight = series.reels.find((r) => BLOCKING_STATUSES.includes(r.generationStatus));

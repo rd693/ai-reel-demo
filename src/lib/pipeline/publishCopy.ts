@@ -2,7 +2,7 @@ import { randomInt } from "crypto";
 
 import { callJsonLlm } from "../ai/jsonLlm";
 import type { PublishCopy } from "../../types/series";
-import { titleShapeInstruction } from "./variety";
+import { TITLE_FORM, titleShapeInstruction } from "./variety";
 import { discoverTags, tagKey, titleHead, type TagDiscovery } from "../trends/youtubeTags";
 
 /**
@@ -31,6 +31,8 @@ export type PublishCopyInput = {
     /** What recent uploads looked like, so this one does not look the same. */
     variety?: {
         titleShape?: string;
+        /** The channel's best titles by real views, as examples of the form. */
+        winningTitles?: string[];
         recentTitles?: string[];
         recentHashtags?: string[][];
     };
@@ -96,7 +98,7 @@ const REALISTIC_STYLES = new Set(["realism", "polaroid", "cinematic_3d"]);
 const SYSTEM_PROMPT = `You write the upload copy for a YouTube Short: the title, description, hashtags and tags. The video already exists; you are given its script. Everything you write must be true to that script — never promise something the video does not show.
 
 TITLE
-- What the viewer sees in the Shorts feed and in search. Lead with the specific name, place or object, then the hook.
+- What the viewer sees in the Shorts feed and in search. ${TITLE_FORM}
 - 40 to 70 characters is the target. Never more than 100.
 - Written in the channel language, in that language's own script.
 - No emoji, no ALL CAPS, no hashtags in the title, no clickbait the script does not pay off.
@@ -124,7 +126,8 @@ function varietyNotes(input: PublishCopyInput): string {
     const titles = (v.recentTitles ?? []).filter(Boolean).slice(0, 8);
     const tags = overusedHashtags(v.recentHashtags ?? []);
     return [
-        v.titleShape ? `\nTITLE SHAPE: ${titleShapeInstruction(v.titleShape)}` : "",
+        v.titleShape ? `\nTITLE SHAPE (for the hook after the colon): ${titleShapeInstruction(v.titleShape)}` : "",
+        v.winningTitles?.length ? `\nTITLES THAT DREW THE MOST VIEWS HERE — follow their form, not their words:\n${v.winningTitles.slice(0, 6).map((t) => `- ${t}`).join("\n")}` : "",
         titles.length ? `\nRECENT UPLOAD TITLES — the new title must not echo their wording or structure:\n${titles.map((t) => `- ${t}`).join("\n")}` : "",
         tags.length ? `\nHASHTAGS USED TOO OFTEN LATELY — do not use: ${tags.join(" ")}` : "",
     ].join("");

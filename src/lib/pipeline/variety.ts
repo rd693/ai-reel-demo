@@ -134,14 +134,19 @@ export const ENDINGS: RecipeOption[] = [
     },
 ];
 
+/**
+ * Every title is "<a name the audience already knows>: <hook>". On the kings
+ * channel every title that drew 5,000 to 35,000 views has that form —
+ * "दौलताबाद किला: …", "रणथंभौर का दर्रा: …" — and the 164-view one opened with
+ * a shipbuilder few viewers had heard of. So the head is fixed, and only the
+ * hook after the colon takes one of these shapes.
+ */
+export const TITLE_FORM =
+    'Write it as "<NAME>: <HOOK>". NAME is the most famous place, fort, battle, ruler or object in the story — the one this audience already recognises. If the story\'s own hero is obscure, NAME is the famous thing he is tied to, never him. HOOK follows the requested shape.';
+
 export const TITLE_SHAPES: RecipeOption[] = [
     { id: "statement", label: "Statement", instruction: "A flat, surprising statement of fact. Not a question." },
-    { id: "number", label: "Number first", instruction: "Lead with one specific number from the story." },
-    {
-        id: "name-reveal",
-        label: "Name — reveal",
-        instruction: "The name of the person, place or thing, then a dash, then the unexpected part.",
-    },
+    { id: "number", label: "Number first", instruction: "Lead the hook with one specific number from the story." },
     {
         id: "myth",
         label: "Belief vs fact",
@@ -253,12 +258,13 @@ export const LOOKBACK = 10;
  * a reviewer notices.
  */
 export function classifyTitle(title: string): string {
-    const t = title.trim();
+    // The shape is the hook's: the part after "<name>:" when there is one.
+    const parts = title.trim().split(/\s*[:—–]\s+|\s+-\s+/);
+    const t = (parts.length > 1 && parts[0].split(/\s+/).length <= 6 ? parts.slice(1).join(" ") : title).trim();
     if (/कैसे|^how\b|\bhow\b.*\?$/i.test(t)) return "how";
     if (/क्यों|^why\b/i.test(t)) return "why";
     if (/^[\d०-९]/.test(t)) return "number";
     if (/सच|मिथक|असल में|झूठ|\bmyth\b|\bactually\b|\breally\b/i.test(t)) return "myth";
-    if (/[—–:]|\s-\s/.test(t)) return "name-reveal";
     if (/\?$/.test(t)) return "question";
     return "statement";
 }
@@ -362,6 +368,15 @@ export function overusedOpeners(recent: RecentReel[]): string[] {
 }
 
 /**
+ * Holds whatever opening the recipe picks. The 164-view teak reel opened on
+ * "if one plank cracked, British naval supremacy would end" — stakes for the
+ * other side, about a name the viewer did not know, over a generic ship. A
+ * Short is decided in its first second or two.
+ */
+export const FIRST_LINE_RULE =
+    "FIRST SENTENCE: it must name the famous place, fort, battle or ruler the title leads with, and put the stakes on the side this channel's audience identifies with (on an Indian history channel, the Indian side). Never open on a foreign power's worry or on a person the viewer has not heard of. Someone who has never heard of the subject must understand in five seconds what is at stake and for whom.";
+
+/**
  * The part of the script brief that carries the recipe.
  *
  * Phrased as instructions to the writer. It is appended to the series context,
@@ -381,6 +396,7 @@ export function recipeBrief(recipe: StoryRecipe, recent: RecentReel[], feedback?
     return [
         "STORY RECIPE FOR THIS REEL — chosen so it does not repeat the channel's recent reels. It overrides any general advice about hooks or endings.",
         opening ? `OPENING: ${opening.instruction}` : "",
+        FIRST_LINE_RULE,
         shape ? `STORY SHAPE: ${shape.instruction}` : "",
         ending
             ? `ENDING: ${ending.instruction} Never close on a moral, a lesson or a summary sentence ("this proves that…", "history teaches…", "यही साबित करता है…").`
@@ -429,4 +445,10 @@ export function describeRecipe(recipe: StoryRecipe): string {
     ]
         .filter(Boolean)
         .join(" · ");
+}
+
+/** Whether a title has the "<known name>: <hook>" form. */
+export function hasNameHead(title: string): boolean {
+    const m = title.trim().match(/^(.+?)\s*[:—–]\s+\S/);
+    return !!m && m[1].split(/\s+/).length <= 6;
 }

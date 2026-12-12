@@ -1,5 +1,6 @@
 "use client";
 
+import { ChannelStatsBar, ViewsChip, type Performance } from "@/components/ChannelStatsBar";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { DeleteButton } from "@/components/DeleteButton";
@@ -54,8 +55,28 @@ export default function SeriesDetailPage() {
         { reelId: string; title: string; added: number; genre?: string; error?: string } | null
     >(null);
 
+    // Real YouTube numbers: which reels are winners, which flopped.
+    const [performance, setPerformance] = useState<Performance | null>(null);
+    useEffect(() => {
+        fetch(`/api/series/${seriesId}/performance`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((p) => p && setPerformance(p))
+            .catch(() => {});
+    }, [seriesId]);
+    const videoForReel = (reelId?: string) => performance?.videos.find((v) => v.reelId === reelId);
+
     const findSimilar = async (reel: FacelessReel) => {
         if (!reel.id) return;
+        // Ideas inherit the seed's appeal. A seed that did not perform is how
+        // a weak batch got made from a test click before.
+        const video = videoForReel(reel.id);
+        if (video && video.verdict !== "winner" && video.verdict !== "too-new") {
+            const ok = window.confirm(
+                `"${reel.businessName}" has ${video.views.toLocaleString("en-IN")} views, ${video.vsMedian}× your channel's median. ` +
+                    `Ideas modelled on it will likely do about as well. Find similar anyway?`,
+            );
+            if (!ok) return;
+        }
         setSimilarFor(reel.id);
         setSimilarNote(null);
         try {
@@ -552,6 +573,8 @@ export default function SeriesDetailPage() {
                     </div>
                 )}
 
+                <ChannelStatsBar seriesId={seriesId} performance={performance} onChange={setPerformance} />
+
                 {/* Posting pace. A burst of uploads from one channel is a production-line
                     signal of its own, separate from what the videos look like. */}
                 {(() => {
@@ -596,6 +619,7 @@ export default function SeriesDetailPage() {
                                             <span className="text-red-600 font-bold">Failed — open to retry</span>
                                         ) : (
                                             <>
+                                                <ViewsChip video={videoForReel(reel.id)} />
                                                 <span className="flex items-center gap-1"><Calendar size={12} /> {new Date(reel.createdAt || "").toLocaleDateString()}</span>
                                                 <span>·</span>
                                                 <span className="text-indigo-500 flex items-center gap-1"><Sparkles size={12} /> {reel.scenes.length} Scenes</span>

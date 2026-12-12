@@ -48,6 +48,10 @@ model Series {
   varyReels            Boolean @default(true)
   // Stop after the script until someone approves it on the reel page.
   holdForReview        Boolean @default(false)
+  // The YouTube channel this series uploads to (UC… id). Its public view
+  // counts decide which reels count as winners. See channelStats.ts.
+  youtubeChannelId     String?
+  statsSyncedAt        DateTime?
 
   targetPlatforms String @default("[]") // JSON: ("tiktok"|"instagram"|"youtube")[]
   musicSettings   String // JSON: { enabled, trackId, volume }
@@ -56,8 +60,9 @@ model Series {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  reels      Reel[]
-  topicIdeas TopicIdea[]
+  reels         Reel[]
+  topicIdeas    TopicIdea[]
+  channelVideos ChannelVideo[]
 
   @@index([status])
 }
@@ -245,4 +250,25 @@ model TopicIdea {
 
   @@unique([seriesId, dedupeKey])
   @@index([seriesId, status, sortOrder])
+}
+
+// One public video on the series' YouTube channel, with its numbers at the
+// last sync. Includes videos made before this app, which still say what the
+// audience watches. reelId is set when the video was matched to a reel.
+model ChannelVideo {
+  id          String   @id @default(uuid())
+  seriesId    String
+  series      Series   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  videoId     String
+  title       String
+  publishedAt DateTime
+  durationSec Int      @default(0)
+  views       Int      @default(0)
+  likes       Int      @default(0)
+  comments    Int      @default(0)
+  reelId      String?
+  fetchedAt   DateTime @default(now())
+
+  @@unique([seriesId, videoId])
+  @@index([reelId])
 }

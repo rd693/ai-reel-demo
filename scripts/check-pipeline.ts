@@ -16,12 +16,13 @@ import { speakable, speakableDiff } from "../src/lib/audio/speakable";
 import { spellHindiNumbers, spellHindiNumbersWithMap, restoreDisplayNumbers } from "../src/lib/audio/hindiNumbers";
 import { imageSubject } from "../src/lib/ai/llm";
 import { normalizeHashtags, fitTags, toPublishCopy, overusedHashtags, withSource } from "../src/lib/pipeline/publishCopy";
-import { classifyTitle, makeRng, overusedOpeners, pickLength, pickRecipe, recipeBrief, type RecentReel } from "../src/lib/pipeline/variety";
+import { classifyTitle, hasNameHead, makeRng, overusedOpeners, pickLength, pickRecipe, recipeBrief, type RecentReel } from "../src/lib/pipeline/variety";
 import { checkSimilarity, endsOnMoral } from "../src/lib/pipeline/similarity";
 import { anchorTime, toFactCards } from "../src/lib/pipeline/factCards";
 import { resplitScript } from "../src/lib/pipeline/resplit";
 import { rankTags, titleHead, type TagDiscovery } from "../src/lib/trends/youtubeTags";
 import { chooseTags } from "../src/lib/pipeline/publishCopy";
+import { judge, titleSimilarity } from "../src/lib/trends/channelStats";
 import { applyShotPrompts, cleanShotPrompt, type ShotBrief } from "../src/lib/pipeline/shotPrompts";
 import { parseReview } from "../src/lib/visuals/reviewImage";
 import { adultsOnly } from "../src/lib/visuals/adultsOnly";
@@ -327,7 +328,8 @@ console.log("\nvariety");
     check("how-titles are recognised in Hindi", classifyTitle("उंबरखिंड में मुग़ल सेना कैसे फंसी?") === "how");
     check("why-titles are recognised", classifyTitle("राजेंद्र चोल ने हमला क्यों किया?") === "why");
     check("a statement is a statement", classifyTitle("शेरशाह सूरी अपनी ही तोप से मरा") === "statement");
-    check("a dash title is a name reveal", classifyTitle("कालिंजर — जहाँ शेरशाह की जीत हार बनी") === "name-reveal");
+    check("the hook after the name is what gets classified", classifyTitle("दौलताबाद किला: मुग़ल सेना कैसे फंसी?") === "how" && classifyTitle("कालिंजर — जहाँ शेरशाह की जीत हार बनी") === "statement");
+    check("a known-name head is recognised", hasNameHead("रणथंभौर का दर्रा: खिलजी की सेना पत्थरों का शिकार बनी") && !hasNameHead("जमशेदजी वाडिया के सागौन ने तोप के गोले निगल लिए"));
 
     const kings = (n: number): RecentReel[] =>
         Array.from({ length: n }, (_, i) => ({
@@ -407,6 +409,26 @@ console.log("\ntags from youtube");
         searches: ["murud janjira history", "c d", "e f", "g h", "i j", "k l"],
     });
     check("a full list from the model gets nothing added", !enough.tags.includes("murud janjira fort history"));
+}
+
+console.log("\nchannel performance");
+{
+    const now = Date.parse("2026-12-12T00:00:00Z");
+    const v = (id: string, views: number, daysAgo: number) => ({
+        videoId: id, title: id, views, likes: 0, comments: 0, reelId: null,
+        publishedAt: new Date(now - daysAgo * 86_400_000),
+    });
+    const perf = judge([v("daulatabad", 34814, 25), v("a", 1400, 20), v("b", 1300, 18), v("c", 1500, 15), v("teak", 400, 10), v("new", 50, 1), v("old", 99999, 200)], now);
+    check("the median is the channel's own, from judged recent videos", perf.median === 1400, `${perf.median}`);
+    check("2× the median is a winner", perf.winners.map((w) => w.videoId).join() === "daulatabad");
+    check("0.4× or less is a flop", perf.flops.map((w) => w.videoId).join() === "teak");
+    check("a video under 3 days old is not judged", perf.videos.find((x) => x.videoId === "new")?.verdict === "too-new");
+    check("videos older than the window are left out", !perf.videos.some((x) => x.videoId === "old"));
+    check(
+        "an upload matches its reel despite hashtags and emoji",
+        titleSimilarity("मुरुड जंजीरा : समुद्र के बीच मीठा कुआँ? मुरुद जंजीरा का राज़! 😱💧 #Mystery #Forts #Shorts", "मुरुड जंजीरा: खारे समंदर के बीच मीठा पानी कहाँ से आया?") >= 0.2 &&
+            titleSimilarity("जमशेदजी वाडिया के सागौन ने तोप के गोले निगल लिए #Shorts #JamsetjeeWadia", "जमशेदजी वाडिया के सागौन ने तोप के गोले निगल लिए") > 0.9,
+    );
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");

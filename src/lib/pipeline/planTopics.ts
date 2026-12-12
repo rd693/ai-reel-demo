@@ -1,3 +1,4 @@
+import { TITLE_FORM } from "./variety";
 import { callJsonLlm } from "../ai/jsonLlm";
 import { collectTrendSignals, renderTrendBriefing, type TrendSignals } from "../trends";
 
@@ -32,10 +33,13 @@ export type PlanInput = {
     /** Titles already queued or already made — the planner must avoid these. */
     avoidTitles: string[];
     /**
-     * Reels the user marked as performing well (by asking for more like them).
-     * The planner leans toward their genre and story shape.
+     * The channel's videos that drew at least twice its median views, with
+     * their numbers, from YouTube (see channelStats.ts). The planner leans
+     * toward their genre and story shape.
      */
     winners?: string[];
+    /** Videos that drew under 0.4× the median: what this audience scrolls past. */
+    flops?: string[];
     count: number;
     geo?: string;
     /** Pre-fetched signals. Omit and they are collected here. */
@@ -72,6 +76,7 @@ const SYSTEM_PROMPT = `You plan topics for a faceless short-video channel. You a
 A topic you return is a commitment: it will be narrated, illustrated by an image model, and published. So every topic must be one that can be TOLD in the given runtime, SHOWN without a photograph existing, and PAID OFF by the title you gave it.
 
 WHAT MAKES A GOOD TITLE
+- ${TITLE_FORM.replace("HOOK follows the requested shape.", "Vary the hook's shape across the batch: statements, numbers, questions, belief vs fact.")}
 - It names the specific person, place or object. "The warrior who refused a throne" is weak; naming him is strong.
 - It promises one concrete thing the viewer does not know, and the script can actually deliver it.
 - It is a claim or a question with something at stake, not a label. "Panipat ka yudh" is a label. "Why Panipat was lost before it began" is a claim.
@@ -119,8 +124,15 @@ ${avoid}
 ${
     input.winners?.length
         ? `
-WHAT HAS WORKED ON THIS CHANNEL — these reels outperformed the rest. Weight roughly a third of the batch toward the same genre, story shape and emotional pull, on different subjects:
+WHAT HAS WORKED ON THIS CHANNEL — real YouTube views. Weight at least half the batch toward the same kind of subject, story shape and title pattern, on different subjects:
 ${input.winners.map((t) => `- ${t}`).join("\n")}
+`
+        : ""
+}${
+    input.flops?.length
+        ? `
+WHAT THIS AUDIENCE SCROLLED PAST — real YouTube views far under the channel's usual. Avoid topics of this kind:
+${input.flops.map((t) => `- ${t}`).join("\n")}
 `
         : ""
 }
@@ -209,6 +221,7 @@ export async function planTopics(input: PlanInput): Promise<PlanResult> {
         targetDuration: input.targetDuration,
         avoidTitles: input.avoidTitles,
         winners: input.winners,
+        flops: input.flops,
     });
 
     return { topics, provider, signals };
@@ -233,6 +246,7 @@ type JudgeOptions = {
     targetDuration: number;
     avoidTitles: string[];
     winners?: string[];
+    flops?: string[];
 };
 
 /**
@@ -254,7 +268,7 @@ export async function judgeTopics(candidates: PlannedTopic[], opts: JudgeOptions
         const { data } = await callJsonLlm<{ verdicts?: Array<Record<string, unknown>> }>({
             system: JUDGE_PROMPT,
             user: `CHANNEL: ${opts.niche}, in ${opts.language}, about ${opts.targetDuration}s per video.
-${opts.winners?.length ? `\nREELS THAT PERFORMED BEST HERE:\n${opts.winners.map((t) => `- ${t}`).join("\n")}\n` : ""}
+${opts.winners?.length ? `\nREELS THAT PERFORMED BEST HERE (real views):\n${opts.winners.map((t) => `- ${t}`).join("\n")}\n` : ""}${opts.flops?.length ? `\nREELS THIS AUDIENCE SCROLLED PAST (real views) — score candidates of the same kind below 40:\n${opts.flops.map((t) => `- ${t}`).join("\n")}\n` : ""}
 ALREADY MADE OR QUEUED:
 ${made}
 

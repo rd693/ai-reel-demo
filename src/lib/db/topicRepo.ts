@@ -97,19 +97,6 @@ export const topicRepo = {
      * Rejected titles are included deliberately: a topic the user skipped
      * should not come back in the next batch.
      */
-    /**
-     * Reels the user has asked to find more like. Nothing else in the app
-     * knows which reels performed, so these are the channel's proven winners.
-     */
-    async winningReelTitles(seriesId: string): Promise<string[]> {
-        const rows = await prisma.topicIdea.findMany({
-            where: { seriesId, similarToTitle: { not: null } },
-            select: { similarToTitle: true },
-            distinct: ["similarToTitle"],
-        });
-        return rows.map((r) => r.similarToTitle!).filter(Boolean);
-    },
-
     async knownTitles(seriesId: string): Promise<string[]> {
         const rows = await prisma.topicIdea.findMany({
             where: { seriesId },

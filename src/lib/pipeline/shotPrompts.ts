@@ -60,6 +60,9 @@ const SYSTEM_PROMPT = `You are the storyboard artist for a short narrated video.
 SHOW WHAT IS BEING SAID
 Each picture illustrates that shot's words, not the video's topic in general. If the narrator mentions a letter, show the letter. If they mention a river crossing, show the river. Dates and numbers become something visible: a crowd, a map on a table, a season.
 
+THE FIRST SHOT DECIDES WHETHER ANYONE WATCHES
+Shot 0 is seen for about a second before the viewer swipes or stays. Show the most recognisable thing named in the title — the fort, the battlefield, the ruler — with the conflict or the strangeness already visible. Never open on generic scenery, an empty sea or a stock ship.
+
 NO TWO SHOTS ALIKE
 - Never repeat the same combination of subject, place and action. Treat the shots as a story moving forward.
 - The main figure appears in at most four shots out of ten. The rest show other people, objects, places, weather, animals, documents, tools, aftermath.

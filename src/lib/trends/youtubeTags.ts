@@ -92,7 +92,7 @@ export function rankTags(videos: VideoRow[], pick: (v: VideoRow) => string[], mi
 }
 
 function hashtagsIn(text: string): string[] {
-    return text.match(/#[\p{L}\p{N}_]+/gu) ?? [];
+    return text.match(/#[\p{L}\p{M}\p{N}_]+/gu) ?? [];
 }
 
 async function searchIds(query: string, key: string, language?: string): Promise<string[]> {
